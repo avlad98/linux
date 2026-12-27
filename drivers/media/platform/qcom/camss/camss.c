@@ -5607,8 +5607,19 @@ static const struct camss_resources msm8953_resources = {
 	.vfe_num = ARRAY_SIZE(vfe_res_8x53),
 };
 
+/* Without this vote the memory path is only open while the display happens to be on. */
+static const struct resources_icc icc_res_8x96[] = {
+	{
+		.name = "vfe-mem",
+		.icc_bw_tbl.avg = 1500000,
+		.icc_bw_tbl.peak = 3000000,
+	},
+};
+
 static const struct camss_resources msm8996_resources = {
 	.version = CAMSS_8x96,
+	.icc_res = icc_res_8x96,
+	.icc_path_num = ARRAY_SIZE(icc_res_8x96),
 	.csiphy_res = csiphy_res_8x96,
 	.csid_res = csid_res_8x96,
 	.ispif_res = &ispif_res_8x96,
