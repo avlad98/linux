@@ -13,6 +13,7 @@
 #include <linux/irqchip/chained_irq.h>
 #include <linux/irqchip/irq-msi-lib.h>
 #include <linux/irqdomain.h>
+#include <linux/moduleparam.h>
 #include <linux/msi.h>
 #include <linux/of_address.h>
 #include <linux/of_pci.h>
@@ -567,6 +568,29 @@ static int dw_pcie_host_get_resources(struct dw_pcie_rp *pp)
 	return 0;
 }
 
+static bool link_fail_first;	/* test: pretend the first try found nothing */
+module_param(link_fail_first, bool, 0444);
+
+/* Read the vendor ID of 01:00.0 the way the bus scan will do it. */
+static bool dw_pcie_ep_answers(struct dw_pcie_rp *pp)
+{
+	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
+	struct dw_pcie_ob_atu_cfg atu = {
+		.type = PCIE_TLP_TYPE_CFG0_RDWR,
+		.parent_bus_addr = pp->cfg0_base - pci->parent_bus_offset,
+		.pci_addr = ATU_BUS(1) | ATU_DEV(0) | ATU_FUNC(0),
+		.size = pp->cfg0_size,
+	};
+	u32 id;
+
+	if (pp->ecam_enabled || dw_pcie_prog_outbound_atu(pci, &atu))
+		return true;	/* cannot tell */
+	id = readl(pp->va_cfg0_base);
+	dev_dbg(pci->dev, "device on the link: %08x\n", id);
+
+	return id && id != 0xffffffff;
+}
+
 int dw_pcie_host_init(struct dw_pcie_rp *pp)
 {
 	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
@@ -665,6 +689,38 @@ int dw_pcie_host_init(struct dw_pcie_rp *pp)
 	 * become available later, so continue without failing.
 	 */
 	ret = dw_pcie_wait_for_link(pci);
+	if (link_fail_first && !ret)
+		ret = -ENODEV;
+	else if (!ret && !dw_pcie_ep_answers(pp))
+		ret = -ENODEV;
+
+	/*
+	 * On phones the only device here is the soldered Wi-Fi chip. It
+	 * sometimes does not answer after a restart from another system, so
+	 * power it down and up again instead of losing the network.
+	 */
+	for (int try = 1; try <= 5 && ret == -ENODEV && pp->ops->init &&
+	     pp->ops->deinit; try++) {
+		dev_warn(dev, "no answer on the link, power cycling it (%d)\n", try);
+		dw_pcie_stop_link(pci);
+		pp->ops->deinit(pp);
+		msleep(500 * try);
+		pci->suspended = true;	/* power devices exist already */
+		ret = pp->ops->init(pp);
+		pci->suspended = false;
+		if (ret)
+			goto err_remove_edma_only;
+		dw_pcie_setup_rc(pp);
+		ret = dw_pcie_start_link(pci);
+		if (ret)
+			goto err_remove_edma;
+		ret = dw_pcie_wait_for_link(pci);
+		for (int i = 0; !ret && !dw_pcie_ep_answers(pp); i++) {
+			if (i == 10)
+				ret = -ENODEV;
+			msleep(50);
+		}
+	}
 	if (ret == -ETIMEDOUT)
 		goto err_stop_link;
 
@@ -698,6 +754,12 @@ err_free_ecam:
 		pci_ecam_free(pp->cfg);
 
 	return ret;
+
+err_remove_edma_only:	/* the host is already powered down */
+	dw_pcie_edma_remove(pci);
+	if (pp->use_imsi_rx)
+		dw_pcie_free_msi(pp);
+	goto err_free_ecam;
 }
 EXPORT_SYMBOL_GPL(dw_pcie_host_init);
 

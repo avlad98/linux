@@ -234,6 +234,7 @@ struct qcom_pcie_resources_2_3_2 {
 	struct clk_bulk_data *clks;
 	int num_clks;
 	struct regulator_bulk_data supplies[QCOM_PCIE_2_3_2_MAX_SUPPLY];
+	struct reset_control *rst;
 };
 
 #define QCOM_PCIE_2_3_3_MAX_RESETS		7
@@ -758,6 +759,10 @@ static int qcom_pcie_get_resources_2_3_2(struct qcom_pcie *pcie)
 		return res->num_clks;
 	}
 
+	res->rst = devm_reset_control_get_optional_exclusive(dev, "pci");
+	if (IS_ERR(res->rst))
+		return PTR_ERR(res->rst);
+
 	return 0;
 }
 
@@ -794,6 +799,12 @@ static int qcom_pcie_init_2_3_2(struct qcom_pcie *pcie)
 		regulator_bulk_disable(ARRAY_SIZE(res->supplies), res->supplies);
 		return ret;
 	}
+
+	/* Forget what the bootloader, another system or the last try left. */
+	reset_control_assert(res->rst);
+	usleep_range(1000, 1500);
+	reset_control_deassert(res->rst);
+	usleep_range(1000, 1500);
 
 	return 0;
 }
