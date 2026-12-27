@@ -128,3 +128,4 @@ obj-y					+= blink/
 
 # Simatic LED drivers
 obj-y					+= simatic/
+obj-$(CONFIG_LEDS_SKY81298_TORCH) += leds-sky81298-torch.o

@@ -1059,6 +1059,12 @@ source "drivers/leds/blink/Kconfig"
 comment "Flash and Torch LED drivers"
 source "drivers/leds/flash/Kconfig"
 
+config LEDS_SKY81298_TORCH
+	tristate "Flashlight on Skyworks SKY81298"
+	depends on LEDS_CLASS && I2C && OF
+	help
+	  Movie (torch) mode of the camera flash of the ZenFone 3 Deluxe.
+
 comment "RGB LED drivers"
 source "drivers/leds/rgb/Kconfig"
 
