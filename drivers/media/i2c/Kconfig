@@ -858,6 +858,12 @@ config VIDEO_S5K6A3
 	  This is a V4L2 sensor driver for Samsung S5K6A3 raw
 	  camera sensor.
 
+config VIDEO_OP3T_CAM
+	tristate "OnePlus 3T cameras (Sony IMX298, Samsung S5K3P8SP)"
+	select V4L2_CCI_I2C
+	help
+	  Rear and front camera sensors of the OnePlus 3 and 3T.
+
 config VIDEO_S5KJN1
 	tristate "Samsung S5KJN1 sensor support"
 	select V4L2_CCI_I2C
