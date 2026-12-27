@@ -42,7 +42,8 @@ enum {
 #define CBF_PLL_OFFSET 0xf000
 
 static struct alpha_pll_config cbfpll_config = {
-	.l = 72,
+	/* 921.6 MHz: safe at the 905 mV the bootloader leaves on the shared CPU rail */
+	.l = 48,
 	.config_ctl_val = 0x200d4828,
 	.config_ctl_hi_val = 0x006,
 	.test_ctl_val = 0x1c000000,
