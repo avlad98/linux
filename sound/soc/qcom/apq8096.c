@@ -6,11 +6,14 @@
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
 #include <sound/pcm.h>
+#include <dt-bindings/sound/qcom,q6afe.h>
 #include "common.h"
+#include "qdsp6/q6afe.h"
 
 #define SLIM_MAX_TX_PORTS 16
 #define SLIM_MAX_RX_PORTS 16
 #define WCD9335_DEFAULT_MCLK_RATE	9600000
+#define MI2S_BCLK_RATE			1536000	/* 48 kHz, 2 x 16 bit */
 
 static int apq8096_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 				      struct snd_pcm_hw_params *params)
@@ -59,13 +62,57 @@ end:
 	return ret;
 }
 
+static int mi2s_bclk(int dai_id)
+{
+	switch (dai_id) {
+	case TERTIARY_MI2S_RX:
+		return Q6AFE_LPASS_CLK_ID_TER_MI2S_IBIT;
+	case QUATERNARY_MI2S_RX:
+		return Q6AFE_LPASS_CLK_ID_QUAD_MI2S_IBIT;
+	}
+	return 0;
+}
+
+/* The speaker amplifier needs the bit clock from us; SLIMbus links do not. */
+static int apq8096_startup(struct snd_pcm_substream *substream)
+{
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	int ret, clk = mi2s_bclk(cpu_dai->id);
+
+	if (!clk)
+		return 0;
+
+	ret = snd_soc_dai_set_sysclk(cpu_dai, clk,
+				     MI2S_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
+	if (ret)
+		return ret;
+
+	return snd_soc_dai_set_fmt(cpu_dai, SND_SOC_DAIFMT_BP_FP);
+}
+
+static void apq8096_shutdown(struct snd_pcm_substream *substream)
+{
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+
+	if (mi2s_bclk(cpu_dai->id))
+		snd_soc_dai_set_sysclk(cpu_dai, mi2s_bclk(cpu_dai->id), 0,
+				       SNDRV_PCM_STREAM_PLAYBACK);
+}
+
 static const struct snd_soc_ops apq8096_ops = {
+	.startup = apq8096_startup,
+	.shutdown = apq8096_shutdown,
 	.hw_params = msm_snd_hw_params,
 };
 
 static int apq8096_init(struct snd_soc_pcm_runtime *rtd)
 {
 	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
+
+	if (mi2s_bclk(snd_soc_rtd_to_cpu(rtd, 0)->id))
+		return 0;
 
 	/*
 	 * Codec SLIMBUS configuration
