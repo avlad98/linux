@@ -287,8 +287,8 @@ static const struct ov8856_reg lane_2_mode_3280x2464[] = {
 		{0x3809, 0xd0},
 		{0x380a, 0x09},
 		{0x380b, 0xa0},
-		{0x380c, 0x07},
-		{0x380d, 0x88},
+		{0x380c, 0x0f},
+		{0x380d, 0x10},
 		{0x380e, 0x09},
 		{0x380f, 0xb8},
 		{0x3810, 0x00},
@@ -1479,7 +1479,7 @@ static const struct ov8856_lane_cfg lane_cfg_2 = {
 	{{
 		.width = 3280,
 		.height = 2464,
-		.hts = 1928,
+		.hts = 3856,
 		.vts_def = 2488,
 		.vts_min = 2488,
 		.reg_list = {
@@ -1487,7 +1487,7 @@ static const struct ov8856_lane_cfg lane_cfg_2 = {
 			ARRAY_SIZE(lane_2_mode_3280x2464),
 			.regs = lane_2_mode_3280x2464,
 		},
-		.link_freq_index = 0,
+		.link_freq_index = 1,
 		.data_lanes = 2,
 		.default_mbus_index = OV8856_MEDIA_BUS_FMT_SGRBG10_1X10,
 	},
