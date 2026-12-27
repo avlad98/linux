@@ -22,6 +22,7 @@ enum wdt_reg {
 };
 
 #define QCOM_WDT_ENABLE		BIT(0)
+#define QCOM_WDT_COUNT_IN_IDLE	BIT(1)
 
 static const u32 reg_offset_data_apcs_tmr[] = {
 	[WDT_RST] = 0x38,
@@ -52,6 +53,7 @@ struct qcom_wdt {
 	unsigned long		rate;
 	void __iomem		*base;
 	const u32		*layout;
+	struct timer_list	idle_timer;
 };
 
 static void __iomem *wdt_addr(struct qcom_wdt *wdt, enum wdt_reg reg)
@@ -63,6 +65,24 @@ static inline
 struct qcom_wdt *to_qcom_wdt(struct watchdog_device *wdd)
 {
 	return container_of(wdd, struct qcom_wdt, wdd);
+}
+
+/*
+ * On MSM8996 the firmware resets the counter each time the cores enter their deep
+ * idle state, so an idle phone whose user space hangs never reaches the bite.
+ * This timer covers that case and leaves a log in pstore.
+ */
+#define QCOM_WDT_IDLE_GRACE	5	/* seconds after the hardware timeout */
+
+static void qcom_wdt_idle_expired(struct timer_list *t)
+{
+	panic("watchdog: user space stopped feeding it");
+}
+
+static void qcom_wdt_idle_arm(struct qcom_wdt *wdt)
+{
+	mod_timer(&wdt->idle_timer,
+		  jiffies + (wdt->wdd.timeout + QCOM_WDT_IDLE_GRACE) * HZ);
 }
 
 static irqreturn_t qcom_wdt_isr(int irq, void *arg)
@@ -83,7 +103,8 @@ static int qcom_wdt_start(struct watchdog_device *wdd)
 	writel(1, wdt_addr(wdt, WDT_RST));
 	writel(bark * wdt->rate, wdt_addr(wdt, WDT_BARK_TIME));
 	writel(wdd->timeout * wdt->rate, wdt_addr(wdt, WDT_BITE_TIME));
-	writel(QCOM_WDT_ENABLE, wdt_addr(wdt, WDT_EN));
+	writel(QCOM_WDT_ENABLE | QCOM_WDT_COUNT_IN_IDLE, wdt_addr(wdt, WDT_EN));
+	qcom_wdt_idle_arm(wdt);
 	return 0;
 }
 
@@ -92,6 +113,7 @@ static int qcom_wdt_stop(struct watchdog_device *wdd)
 	struct qcom_wdt *wdt = to_qcom_wdt(wdd);
 
 	writel(0, wdt_addr(wdt, WDT_EN));
+	timer_delete_sync(&wdt->idle_timer);
 	return 0;
 }
 
@@ -100,6 +122,7 @@ static int qcom_wdt_ping(struct watchdog_device *wdd)
 	struct qcom_wdt *wdt = to_qcom_wdt(wdd);
 
 	writel(1, wdt_addr(wdt, WDT_RST));
+	qcom_wdt_idle_arm(wdt);
 	return 0;
 }
 
@@ -267,6 +290,7 @@ static int qcom_wdt_probe(struct platform_device *pdev)
 	wdt = devm_kzalloc_obj(dev, *wdt);
 	if (!wdt)
 		return -ENOMEM;
+	timer_setup(&wdt->idle_timer, qcom_wdt_idle_expired, 0);
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (!res)
@@ -408,3 +432,34 @@ module_platform_driver(qcom_watchdog_driver);
 
 MODULE_DESCRIPTION("QCOM KPSS Watchdog Driver");
 MODULE_LICENSE("GPL v2");
+
+/*
+ * Local bring-up aid for the ZenFone 3 Deluxe, which has no working display: arm the
+ * watchdog long before the driver probes, so that a hang during boot resets the
+ * phone. The driver finds it running and the watchdog core then keeps it fed.
+ */
+#define ZS570KL_WDT_BASE	0x09830000
+#define ZS570KL_WDT_TICKS	(30 * 32764)
+
+static int __init zs570kl_early_wdt(void)
+{
+	void __iomem *base;
+
+	if (!of_machine_is_compatible("asus,zs570kl"))
+		return 0;
+
+	base = ioremap(ZS570KL_WDT_BASE, 0x1000);
+	if (!base)
+		return -ENOMEM;
+
+	writel(0, base + reg_offset_data_kpss[WDT_EN]);
+	writel(1, base + reg_offset_data_kpss[WDT_RST]);
+	writel(ZS570KL_WDT_TICKS, base + reg_offset_data_kpss[WDT_BARK_TIME]);
+	writel(ZS570KL_WDT_TICKS, base + reg_offset_data_kpss[WDT_BITE_TIME]);
+	writel(QCOM_WDT_ENABLE | QCOM_WDT_COUNT_IN_IDLE, base + reg_offset_data_kpss[WDT_EN]);
+	readl(base + reg_offset_data_kpss[WDT_EN]);
+	iounmap(base);
+	pr_info("qcom-wdt: early boot watchdog armed\n");
+	return 0;
+}
+early_initcall(zs570kl_early_wdt);
