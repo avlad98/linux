@@ -1203,4 +1203,10 @@ config MACSMC_POWER
 
 	  Say Y or M here if you have an Apple Silicon based Mac.
 
+config CHARGER_ZS570KL
+	tristate "ASUS ZenFone 3 Deluxe battery gauge and charge limiter"
+	depends on MFD_SPMI_PMIC
+	help
+	  Reads the PMI8996 fuel gauge and holds the battery between 45 and 50%.
+
 endif # POWER_SUPPLY
