@@ -1336,12 +1336,7 @@ static int _set_opp(struct device *dev, struct opp_table *opp_table,
 		if (ret)
 			return ret;
 
-		ret = _set_opp_bw(opp_table, opp, dev);
-		if (ret) {
-			dev_err(dev, "Failed to set bw: %d\n", ret);
-			return ret;
-		}
-
+		/* On MSM8996 bw drives the CBF clock, which shares the CPU voltage rail */
 		if (opp_table->config_regulators) {
 			ret = opp_table->config_regulators(dev, old_opp, opp,
 							   opp_table->regulators,
@@ -1351,6 +1346,12 @@ static int _set_opp(struct device *dev, struct opp_table *opp_table,
 					ret);
 				return ret;
 			}
+		}
+
+		ret = _set_opp_bw(opp_table, opp, dev);
+		if (ret) {
+			dev_err(dev, "Failed to set bw: %d\n", ret);
+			return ret;
 		}
 	}
 
@@ -1362,6 +1363,12 @@ static int _set_opp(struct device *dev, struct opp_table *opp_table,
 
 	/* Scaling down? Configure required OPPs after frequency */
 	if (scaling_down) {
+		ret = _set_opp_bw(opp_table, opp, dev);
+		if (ret) {
+			dev_err(dev, "Failed to set bw: %d\n", ret);
+			return ret;
+		}
+
 		if (opp_table->config_regulators) {
 			ret = opp_table->config_regulators(dev, old_opp, opp,
 							   opp_table->regulators,
@@ -1371,12 +1378,6 @@ static int _set_opp(struct device *dev, struct opp_table *opp_table,
 					ret);
 				return ret;
 			}
-		}
-
-		ret = _set_opp_bw(opp_table, opp, dev);
-		if (ret) {
-			dev_err(dev, "Failed to set bw: %d\n", ret);
-			return ret;
 		}
 
 		ret = _set_opp_level(dev, opp);
