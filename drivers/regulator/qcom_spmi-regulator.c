@@ -1335,6 +1335,15 @@ static irqreturn_t spmi_regulator_vs_ocp_isr(int irq, void *data)
 
 static struct regmap *saw_regmap;
 
+/*
+ * Extra CPU undervolt, applied from the next voltage change on. FTSMPS2.5
+ * selectors are 80 mV + 5 mV * sel. Never go below 865 mV (APM threshold 850 mV).
+ */
+#define SAW_UV_MIN_SEL	157
+static unsigned int saw_undervolt_mv;
+module_param(saw_undervolt_mv, uint, 0644);
+MODULE_PARM_DESC(saw_undervolt_mv, "Undervolt the SAW (CPU) rail by this many mV, max 300");
+
 static const struct regmap_config saw_regmap_config = {
 	.name = "saw",
 	.reg_bits = 32,
@@ -1409,6 +1418,12 @@ spmi_regulator_saw_set_voltage(struct regulator_dev *rdev, unsigned selector)
 		dev_dbg(&rdev->dev, "range_sel = %02X voltage_sel = %02X", \
 			range_sel, voltage_sel);
 		return -EINVAL;
+	}
+
+	if (voltage_sel > SAW_UV_MIN_SEL) {
+		unsigned int steps = min(READ_ONCE(saw_undervolt_mv), 300U) / 5;
+
+		voltage_sel = max_t(int, voltage_sel - (int)steps, SAW_UV_MIN_SEL);
 	}
 
 	/* Always do the SAW register writes on the first CPU */
