@@ -1,0 +1,8 @@
+[Unit]
+Description=ZenFone 3 Deluxe battery limit and heat guard
+[Service]
+ExecStart=/usr/local/sbin/zs570kl-guard
+Restart=on-failure
+RestartSec=30
+[Install]
+WantedBy=multi-user.target

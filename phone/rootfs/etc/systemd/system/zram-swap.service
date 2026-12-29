@@ -1,0 +1,9 @@
+[Unit]
+Description=Compressed swap in RAM
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'grep -q zram0 /proc/swaps && exit 0; echo 1 > /sys/block/zram0/reset; echo 2G > /sys/block/zram0/disksize; mkswap -q /dev/zram0; swapon -p 100 /dev/zram0'
+ExecStop=/sbin/swapoff /dev/zram0
+[Install]
+WantedBy=multi-user.target

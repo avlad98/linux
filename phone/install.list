@@ -1,0 +1,12 @@
+# source, place on the phone, mode. Everything in rootfs/ and release/modules/ is installed as well.
+tools/node-ui.py /usr/local/sbin/node-ui 755
+tools/node-status /usr/local/bin/node-status 755
+tools/node-hw /usr/local/bin/node-hw 755
+tools/node-ui.service /etc/systemd/system/node-ui.service 644
+phone-sound /usr/local/sbin/phone-sound 755
+phone-sound.service /etc/systemd/system/phone-sound.service 644
+asound.conf /etc/asound.conf 644
+camera/snap /usr/local/bin/snap 755
+tools/hw/zenfone3dlx.json /etc/node-hw.json 644
+zs570kl-guard /usr/local/sbin/zs570kl-guard 755
+zs570kl-guard.service /etc/systemd/system/zs570kl-guard.service 644

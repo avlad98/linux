@@ -1,0 +1,32 @@
+#!/usr/bin/python3
+"""Print the phone's state as one JSON object. Read-only; works for any user."""
+import glob, json, os, socket, subprocess, time
+def rd(p, d=None):
+    try: return open(p).read().strip()
+    except OSError: return d
+def num(p, div=1):
+    try: return round(int(rd(p)) / div, 2)
+    except (TypeError, ValueError): return None
+s = {'name': socket.gethostname(), 'time': int(time.time()), 'uptime_s': int(float(rd('/proc/uptime').split()[0])),
+     'kernel': os.uname().release, 'load1': os.getloadavg()[0], 'cores': os.cpu_count()}
+m = {l.split(':')[0]: int(l.split()[1]) // 1024 for l in open('/proc/meminfo')}
+s['ram_mb'] = {'total': m['MemTotal'], 'available': m['MemAvailable']}
+v = os.statvfs('/'); s['disk_gb'] = {'total': round(v.f_blocks * v.f_frsize / 1e9), 'free': round(v.f_bavail * v.f_frsize / 1e9)}
+t = {}
+for z in glob.glob('/sys/class/thermal/thermal_zone*'):
+    k = 'gpu' if 'gpu' in rd(z + '/type', '') else 'cpu' if 'cpu' in rd(z + '/type', '') else None; x = num(z + '/temp', 1000)
+    if k and x is not None: t[k] = max(t.get(k, 0), x)
+s['temp_c'] = t; s['battery'] = None; s['cable'] = None
+for p in glob.glob('/sys/class/power_supply/*'):
+    ty = rd(p + '/type')
+    if ty == 'Battery' and rd(p + '/capacity') and rd(p + '/scope') != 'Device':
+        i, u = num(p + '/current_now'), num(p + '/voltage_now')
+        s['battery'] = {'percent': num('/run/battery-percent') if rd('/run/battery-percent') else num(p + '/capacity'), 'status': rd(p + '/status'), 'temp_c': num(p + '/temp', 10),
+                        'watts': round(i * u / 1e12, 2) if None not in (i, u) else None}
+    elif rd(p + '/online') is not None: s['cable'] = bool(s['cable']) or rd(p + '/online') == '1'
+s['cpu_mhz_limit'] = {os.path.basename(p): num(p + '/scaling_max_freq', 1000) for p in sorted(glob.glob('/sys/devices/system/cpu/cpufreq/policy*'))}
+def sh(*a): return subprocess.run(a, capture_output=True, text=True, timeout=10).stdout.strip()
+s['system'] = sh('systemctl', 'is-system-running'); s['failed'] = [l.split()[0] for l in sh('systemctl', '--failed', '--no-legend', '--plain').splitlines()]
+try: s['crash_logs'] = len(os.listdir('/var/lib/systemd/pstore'))
+except OSError: s['crash_logs'] = None
+print(json.dumps(s))

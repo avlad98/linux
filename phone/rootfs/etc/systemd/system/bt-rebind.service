@@ -1,0 +1,11 @@
+[Unit]
+Description=Rebind Broadcom BCM4359C0 UART Bluetooth after rootfs mount so .hcd patch loads
+After=local-fs.target
+Before=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "echo serial0-0 > /sys/bus/serial/drivers/hci_uart_bcm/unbind 2>/dev/null || true; sleep 0.5; echo serial0-0 > /sys/bus/serial/drivers/hci_uart_bcm/bind"
+
+[Install]
+WantedBy=multi-user.target

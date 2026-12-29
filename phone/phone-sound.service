@@ -1,0 +1,8 @@
+[Unit]
+Description=Speaker and microphones
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/phone-sound
+[Install]
+WantedBy=multi-user.target

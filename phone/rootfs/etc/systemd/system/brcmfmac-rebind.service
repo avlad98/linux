@@ -1,0 +1,11 @@
+[Unit]
+Description=Rebind Broadcom BCM4359 PCIe Wi-Fi after rootfs mount
+After=local-fs.target
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "if [ -e /sys/bus/pci/devices/0000:01:00.0 ] && [ ! -d /sys/bus/pci/devices/0000:01:00.0/net ]; then echo 0000:01:00.0 > /sys/bus/pci/drivers/brcmfmac/unbind 2>/dev/null || true; echo 0000:01:00.0 > /sys/bus/pci/drivers/brcmfmac/bind; fi"
+
+[Install]
+WantedBy=multi-user.target

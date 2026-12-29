@@ -1,0 +1,110 @@
+#!/bin/bash
+# ZenFone 3 Deluxe battery guard: loads the battery driver (holds 45-50%), slows the GPU and then the CPU
+# while the battery is hot, and shuts down cleanly before it runs flat, plugged in or not.
+D=/usr/local/lib/zs570kl
+P=/sys/devices/system/cpu/cpufreq B=/sys/class/power_supply/battery
+# newer kernels have the battery driver built in; older ones need the modules
+if [ ! -e $B ]; then
+  for m in industrialio qcom-vadc-common qcom-spmi-vadc; do grep -q "^${m//-/_} " /proc/modules || insmod $D/$m.ko || :; done
+  grep -q '^zs570kl_battery ' /proc/modules || insmod $D/zs570kl_battery.ko control=1 start_pct=45 limit_pct=50 limit_mv=3920 || exit 1
+fi
+read -r m0 < $P/policy0/cpuinfo_max_freq; read -r m2 < $P/policy2/cpuinfo_max_freq
+# /run/zs570kl-cpu-max ("little big" kHz, gone after a reboot) replaces the normal full speed
+[ -r /run/zs570kl-cpu-max ] && read -r m0 m2 < /run/zs570kl-cpu-max
+# Steady speed: hold the highest speed that keeps the chip just under 90 C and the battery at about 45 C.
+# Too hot: one step down (the GPU first, if it is working). Cool enough under load: one step up. After a step that proved
+# too hot the next try waits longer and longer (up to 5 min), so the speed stays put; with better cooling it climbs by itself.
+# The kernel's own slowdown stays as the safety net at 92 C; 84/90 C come back when this program stops.
+G=/sys/class/devfreq/b00000.gpu; GPU=(624000000 560000000 510000000 401800000 315000000 214000000 133000000)
+C2=(2150400 2073600 1996800 1920000 1824000 1785600 1708800 1632000 1555200 1478400 1401600 1324800 1248000 1036800 806400 652800 652800 652800)
+C0=(1593600 1593600 1593600 1593600 1593600 1593600 1593600 1593600 1593600 1478400 1401600 1324800 1228800 1036800 844800 652800 652800 652800)
+FLOOR=12 LAST=17; min(){ [ $1 -lt $2 ] && r=$1 || r=$2; }
+apply(){ [ "$ci $gi" = "$cur" ] && return; cur="$ci $gi"; min $m0 ${C0[ci]}; min $r $capped; a=$r; min $m2 ${C2[ci]}; min $r $capped; b=$r
+  echo $a > $P/policy0/scaling_max_freq; echo $b > $P/policy2/scaling_max_freq; echo ${GPU[gi]} > $G/max_freq
+  logger -t zs570kl-guard "limits: cpu $((a/1000))/$((b/1000)) MHz, gpu $((GPU[gi]/1000000)) MHz (chip $((hot/1000))C, battery $((t/10))C)"; }
+# The droop detector (ACD) gets stuck and halves the real clock from 1.4 GHz (slow cores) or 1.6 GHz (fast cores) up (Linux 7.4, also at stock voltage).
+# It is switched off here (module kryo_acd, which also removes all speeds below 600 MHz: they reset the phone
+# without the detector), never during start-up and only at low speed. If the phone dies within 10 minutes of that, the
+# next start leaves it on and stays at 1325 MHz, where the clock is right.
+A=/sys/module/kryo_acd/parameters/regs M=/var/lib/zs570kl-guard/acd-trying; capped=1324800
+# extra CPU undervolt in mV, set with the fix above. Correct at 150 (the lowest the driver allows, 3 s per speed) and at 100 while switching speeds (28 Dec 2026)
+U=/sys/module/qcom_spmi_regulator/parameters/saw_undervolt_mv UV=80
+say(){ logger -t zs570kl-guard "$*"; }
+is_off(){ [ -e $A ] && [ "$(grep -c '580=00000000' $A)" = 2 ]; }
+is_off && capped=9999999
+# Below 1.8 GHz: cache on its second supply and the CPU voltage at the factory value of this chip (module lowvolt).
+# Correct at 60 mV less (3 s per speed). Under the same crash marker as the droop detector.
+LV=/sys/module/lowvolt/parameters
+low_volt(){ [ -e $LV ] || modprobe lowvolt || return; echo 0 > $LV/margin_mv; echo 1 > $LV/enabled && say "low CPU voltage on"; }
+acd_off(){ is_off && { capped=9999999; echo $UV > $U; low_volt; return; }
+  [ -e $M ] && { say "the phone stopped soon after the last ACD change: leaving it on, 1325 MHz at most"; return; }
+  [ -e $A ] || modprobe kryo_acd || return; mkdir -p ${M%/*}; : > $M; sync $M ${M%/*}
+  echo 960000 > $P/policy0/scaling_max_freq; echo 940800 > $P/policy2/scaling_max_freq; sleep .3; echo 1 > ${A%/*}/fix
+  cur=; is_off && { capped=9999999; echo $UV > $U; say "droop detector off, full speed, CPU voltage $UV mV lower"; low_volt; } || say "could not switch the droop detector off"; }
+Z=() TR=(); for z in /sys/class/thermal/thermal_zone*; do read -r n < $z/type; case $n in cpu[01]-thermal) Z+=($z/temp); TR+=("$z/trip_point_0_temp 90000");; cpu[23]-thermal) Z+=($z/temp); TR+=("$z/trip_point_0_temp 84000");; esac; done
+net(){ local x; for x in "${TR[@]}"; do echo ${1:-${x#* }} > ${x% *}; done; } 2>/dev/null
+trap 'net; rm -f $M; echo auto > $C; min $m0 $capped; echo $r > $P/policy0/scaling_max_freq; min $m2 $capped; echo $r > $P/policy2/scaling_max_freq; echo ${GPU[0]} > $G/max_freq; exit 0' TERM INT
+# one second: hottest CPU reading of four, and how busy the CPUs were (percent of all four)
+exec 9<> <(:); look(){ local i f x u n sy id io q sq rest; hot=0
+  for i in 1 2 3 4; do read -rt .25 -u 9 || :; for f in "${Z[@]}"; do read -r x < $f && [ $x -gt $hot ] && hot=$x; done; done
+  read -r rest u n sy id io q sq rest < /proc/stat; x=$((u+n+sy+q+sq)); busy=$(( (x-pb)*100 / (x-pb+id+io-pi+1) )); pb=$x pi=$((id+io)); }
+down(){ local w; read -r w < $G/cur_freq; if [ $gi -lt 6 ] && [ $w -gt 133000000 ]; then gi=$((gi+1)); elif [ $ci -lt $1 ]; then ci=$((ci+1)); else return; fi; age=0; }
+# The charger input can latch off although a good charger is connected (seen after a restart on a 65 W USB-C charger).
+# Dropping the USB-C link for a few seconds is the same as unplugging the cable, and clears it.
+T=/sys/class/typec/port0/port_type
+no_input(){ local r; r=$(dd if=/sys/kernel/debug/regmap/0-02/registers bs=9 skip=$((0x1310)) count=1 2>/dev/null); r=${r#*: }; [[ $r =~ ^[0-9a-f]{2} ]] && [ $((0x${r:0:2} & 5)) != 4 ]; }
+reg(){ dd if=/sys/kernel/debug/regmap/0-02/registers bs=9 skip=$(($1)) count=1 2>/dev/null | tr -d '\n'; }
+partner(){ [ -e /sys/class/typec/port0-partner ] && echo "cable connected" || echo "no cable or charger seen"; }
+replug(){ logger -t zs570kl-guard "no charger input for a minute ($(partner), regs $(reg 0x1010) $(reg 0x1307) $(reg 0x1310), battery $c%): reconnecting USB-C"; echo source > $T; sleep 4; echo dual > $T; }
+# The warmer the battery, the cooler the chip has to stay (hi/lo); from 45 C on it is not charged either (as long as it has 15%).
+C=/sys/class/power_supply/charger/charge_behaviour rest=0
+battery_care(){ local w=$rest; if [ $t -ge 470 ]; then hi=74000; elif [ $t -ge 450 ]; then hi=79000; elif [ $t -ge 430 ]; then hi=84000; else hi=89000; fi; lo=$((hi-3000))
+  if [ $t -ge 450 ] && [ ${real:-0} -ge 15 ]; then rest=1; elif [ $t -le 420 ] || [ ${real:-0} -lt 12 ]; then rest=0; fi
+  [ $w = $rest ] || say "battery $((t/10))C: charging $([ $rest = 1 ] && echo paused || echo allowed)"; }
+# The battery driver holds 45-50% by the gauge. After running empty the gauge reads too little (29 Dec 2026: 32% when it was
+# about 46%), so the charge is also estimated from the voltage without load (cell resistance about 0.13 ohm). If both differ by
+# more than 7 points the estimate counts and this program holds the range, until they agree within 3 again.
+OCV=(3400 0 3600 5 3680 10 3720 20 3760 30 3795 40 3825 45 3850 50 3920 62 4000 75 4350 100); LO=45 HI=50 lost=0 band=auto
+estimate(){ local i a b p q; est=100; [ $1 -le ${OCV[0]} ] && { est=0; return; }   # mV without load
+  for ((i=0; i<${#OCV[@]}-2; i+=2)); do a=${OCV[i]} p=${OCV[i+1]} b=${OCV[i+2]} q=${OCV[i+3]}; [ $1 -le $b ] && { est=$((p+(q-p)*($1-a)/(b-a))); return; }; done; }
+charge(){ local g v i d; read -r g < $B/capacity && read -r v < $B/voltage_now && read -r i < $B/current_now && [ $v -gt 2500000 ] || return 1
+  if [ ${i#-} -lt 1000000 ]; then estimate $(((v-i*13/100)/1000)); savg=$(( ${savg:-$((est*10))}*3/4 + est*10/4 )); d=$((savg/10-g)); d=${d#-}   # under heavy load keep the last value
+    if [ $lost = 0 ] && [ $d -gt 7 ]; then lost=1; say "the gauge says ${g}%, the voltage about $((savg/10))%: using the voltage"
+    elif [ $lost = 1 ] && [ $d -lt 3 ]; then lost=0; say "the gauge is right again: ${g}%"; fi; fi
+  real=$g; [ $lost = 1 ] && real=$((savg/10)); echo $real > /run/battery-percent; } 2>/dev/null
+range(){ local now want; charge || return
+  if [ $lost = 0 ] || [ $real -le $LO ]; then band=auto
+  elif [ $real -gt $((HI+1)) ]; then band=force-discharge
+  elif [ $band = auto ] && [ $real -lt $HI ]; then :
+  elif [ $band = force-discharge ] && [ $real -gt $HI ]; then :
+  else band=inhibit-charge; fi
+  want=$band; [ $rest = 1 ] && [ $band = auto ] && want=inhibit-charge
+  now=$(<$C); now=${now#*[}; now=${now%]*}; [ "$now" = $want ] || { echo $want > $C && say "battery ${real}%: $want"; }; } 2>/dev/null
+hi=89000 lo=86000
+cur= ci=4 gi=0 hot=0 busy=0 pb=0 pi=0 age=0 since=999 hold=10 n=0 low=0 dead=0 t=300; look; net 92000; apply
+while look; do
+  [ $n = 30 ] && acd_off; [ $n = 630 ] && rm -f $M
+  age=$((age+1)) since=$((since+1)) n=$((n+1))   # age: seconds since the last change; since: seconds since the last try upwards
+  if [ $hot -ge $hi ]; then
+    # a try upwards that got too hot within three minutes: wait twice as long before the next one
+    [ $since -le 180 ] && { hold=$((hold*2)); [ $hold -gt 300 ] && hold=300; since=999; }
+    { [ $age -ge 3 ] || [ $hot -ge $((hi+4000)) ]; } && down $([ $t -ge 450 ] && echo $LAST || echo $FLOOR)
+  elif [ $hot -le $lo ] && [ $t -lt 480 ] && [ $age -ge $hold ]; then
+    if [ $busy -ge 20 ] && [ $ci -gt 0 ]; then ci=$((ci-1)) age=0 since=0
+    elif [ $gi -gt 0 ]; then gi=$((gi-1)) age=0 since=0; fi
+  fi
+  [ $since = 181 ] && hold=10         # the last try upwards held
+  read -r x < $B/temp && t=$x         # 0.1 C; the battery follows minutes later, so it is judged once a minute
+  if [ $((n % 60)) = 0 ]; then
+    [ $t -ge 480 ] && down $LAST; battery_care
+  fi
+  [ $t -ge 520 ] && ci=$LAST gi=6
+  apply
+  [ $((n % 10)) = 0 ] || continue
+  if read -r v < $B/voltage_now && read -r i < $B/current_now && [ $v -gt 2500000 ] && [ $v -lt 3500000 ] && [ $i -lt 0 ]; then low=$((low+1)); else low=0; fi 2>/dev/null
+  # first try after a minute, then every 10 minutes; not while deliberately draining to 50%
+  range; c=${real:-100}
+  if [ -w $T ] && [ "$c" -le 50 ] && [ $band != force-discharge ] && no_input; then dead=$((dead+1)); [ $((dead % 60)) = 6 ] && replug; else dead=0; fi 2>/dev/null
+  # an empty battery is not a deliberate shutdown: let the charger start the phone again
+  [ $low -ge 3 ] && { logger -t zs570kl-guard "battery low (${v}uV, still draining): shutting down"; echo 0 > /sys/module/zs570kl_battery/parameters/stay_off; systemctl poweroff; }
+done
