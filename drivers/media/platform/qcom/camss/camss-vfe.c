@@ -868,6 +868,9 @@ void vfe_isr_reset_ack(struct vfe_device *vfe)
 	complete(&vfe->reset_complete);
 }
 
+/* The ISPIF reset takes the VFE domains too, so the users must be counted. */
+static DEFINE_MUTEX(vfe_pd_lock);
+
 /*
  * vfe_pm_domain_off - Disable power domains specific to this VFE.
  * @vfe: VFE Device
@@ -875,6 +878,10 @@ void vfe_isr_reset_ack(struct vfe_device *vfe)
 void vfe_pm_domain_off(struct vfe_device *vfe)
 {
 	if (!vfe->genpd)
+		return;
+
+	guard(mutex)(&vfe_pd_lock);
+	if (WARN_ON(!vfe->genpd_users) || --vfe->genpd_users)
 		return;
 
 	device_link_del(vfe->genpd_link);
@@ -892,6 +899,12 @@ int vfe_pm_domain_on(struct vfe_device *vfe)
 	if (!vfe->genpd)
 		return 0;
 
+	guard(mutex)(&vfe_pd_lock);
+	if (vfe->genpd_users) {
+		vfe->genpd_users++;
+		return 0;
+	}
+
 	vfe->genpd_link = device_link_add(camss->dev, vfe->genpd,
 					  DL_FLAG_STATELESS |
 					  DL_FLAG_PM_RUNTIME |
@@ -899,6 +912,7 @@ int vfe_pm_domain_on(struct vfe_device *vfe)
 	if (!vfe->genpd_link)
 		return -EINVAL;
 
+	vfe->genpd_users = 1;
 	return 0;
 }
 
