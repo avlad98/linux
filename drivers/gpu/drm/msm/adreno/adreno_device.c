@@ -120,7 +120,14 @@ struct msm_gpu *adreno_load_gpu(struct drm_device *dev)
 		goto err_put_rpm;
 	}
 
-	pm_runtime_put_autosuspend(&pdev->dev);
+	/*
+	 * Adreno 530 (seen on the OnePlus 3T): waking up from power collapse
+	 * sometimes leaves the GPU hung ("timeout waiting for RBCCU GDSC
+	 * enable") or resets the whole SoC. Keep it powered once it is in use;
+	 * idling at the lowest clock costs about 65 mW.
+	 */
+	if (!adreno_is_a530(adreno_gpu))
+		pm_runtime_put_autosuspend(&pdev->dev);
 
 #ifdef CONFIG_DEBUG_FS
 	if (gpu->funcs->debugfs_init) {

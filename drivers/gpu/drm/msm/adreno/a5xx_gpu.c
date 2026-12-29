@@ -1011,6 +1011,63 @@ static int a5xx_hw_init(struct msm_gpu *gpu)
 	return 0;
 }
 
+static int a5xx_power_on_domains(struct msm_gpu *gpu)
+{
+	int ret;
+
+	/* Turn the RBCCU domain first to limit the chances of voltage droop */
+	gpu_write(gpu, REG_A5XX_GPMU_RBCCU_POWER_CNTL, 0x778000);
+
+	/* Wait 3 usecs before polling */
+	udelay(3);
+
+	ret = spin_usecs(gpu, 20, REG_A5XX_GPMU_RBCCU_PWR_CLK_STATUS,
+		(1 << 20), (1 << 20));
+	if (ret) {
+		DRM_ERROR("%s: timeout waiting for RBCCU GDSC enable: %X\n",
+			gpu->name,
+			gpu_read(gpu, REG_A5XX_GPMU_RBCCU_PWR_CLK_STATUS));
+		return ret;
+	}
+
+	/* Turn on the SP domain */
+	gpu_write(gpu, REG_A5XX_GPMU_SP_POWER_CNTL, 0x778000);
+	ret = spin_usecs(gpu, 20, REG_A5XX_GPMU_SP_PWR_CLK_STATUS,
+		(1 << 20), (1 << 20));
+	if (ret)
+		DRM_ERROR("%s: timeout waiting for SP GDSC enable\n",
+			gpu->name);
+
+	return ret;
+}
+
+/* Start the GPU again after a soft reset, without switching its power off */
+static int a530_soft_recover(struct msm_gpu *gpu)
+{
+	struct a5xx_gpu *a5xx_gpu = to_a5xx_gpu(to_adreno_gpu(gpu));
+	int i, ret;
+
+	msm_perfcntr_suspend(gpu);
+
+	/* The reset may have switched these domains off */
+	ret = a5xx_power_on_domains(gpu);
+	if (!ret) {
+		if (a5xx_gpu->has_whereami)
+			for (i = 0; i < gpu->nr_rings; i++)
+				a5xx_gpu->shadow[i] = 0;
+
+		gpu->needs_hw_init = true;
+		ret = msm_gpu_hw_init(gpu);
+	}
+
+	msm_perfcntr_resume(gpu);
+
+	if (ret)
+		DRM_DEV_ERROR(gpu->dev->dev, "%s: soft recovery failed: %d\n",
+			      gpu->name, ret);
+	return ret;
+}
+
 static void a5xx_recover(struct msm_gpu *gpu)
 {
 	int i;
@@ -1028,6 +1085,11 @@ static void a5xx_recover(struct msm_gpu *gpu)
 	gpu_write(gpu, REG_A5XX_RBBM_SW_RESET_CMD, 1);
 	gpu_read(gpu, REG_A5XX_RBBM_SW_RESET_CMD);
 	gpu_write(gpu, REG_A5XX_RBBM_SW_RESET_CMD, 0);
+
+	/* Power collapse is not reliable on A530, use it only as a last resort */
+	if (adreno_is_a530(to_adreno_gpu(gpu)) && !a530_soft_recover(gpu))
+		return;
+
 	adreno_recover(gpu);
 }
 
@@ -1377,30 +1439,7 @@ static int a5xx_pm_resume(struct msm_gpu *gpu)
 		return 0;
 	}
 
-	/* Turn the RBCCU domain first to limit the chances of voltage droop */
-	gpu_write(gpu, REG_A5XX_GPMU_RBCCU_POWER_CNTL, 0x778000);
-
-	/* Wait 3 usecs before polling */
-	udelay(3);
-
-	ret = spin_usecs(gpu, 20, REG_A5XX_GPMU_RBCCU_PWR_CLK_STATUS,
-		(1 << 20), (1 << 20));
-	if (ret) {
-		DRM_ERROR("%s: timeout waiting for RBCCU GDSC enable: %X\n",
-			gpu->name,
-			gpu_read(gpu, REG_A5XX_GPMU_RBCCU_PWR_CLK_STATUS));
-		return ret;
-	}
-
-	/* Turn on the SP domain */
-	gpu_write(gpu, REG_A5XX_GPMU_SP_POWER_CNTL, 0x778000);
-	ret = spin_usecs(gpu, 20, REG_A5XX_GPMU_SP_PWR_CLK_STATUS,
-		(1 << 20), (1 << 20));
-	if (ret)
-		DRM_ERROR("%s: timeout waiting for SP GDSC enable\n",
-			gpu->name);
-
-	return ret;
+	return a5xx_power_on_domains(gpu);
 }
 
 static int a5xx_pm_suspend(struct msm_gpu *gpu)
