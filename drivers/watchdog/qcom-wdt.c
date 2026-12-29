@@ -11,6 +11,7 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
+#include <linux/timer.h>
 #include <linux/watchdog.h>
 
 enum wdt_reg {
@@ -52,6 +53,7 @@ struct qcom_wdt {
 	unsigned long		rate;
 	void __iomem		*base;
 	const u32		*layout;
+	struct timer_list	soft;
 };
 
 static void __iomem *wdt_addr(struct qcom_wdt *wdt, enum wdt_reg reg)
@@ -74,6 +76,21 @@ static irqreturn_t qcom_wdt_isr(int irq, void *arg)
 	return IRQ_HANDLED;
 }
 
+/*
+ * On MSM8996 the hardware counter restarts whenever the CPUs idle deeply, so it
+ * only catches busy hangs. This timer catches user space that stops pinging
+ * while the kernel idles; the panic saves a log and restarts.
+ */
+static void qcom_wdt_soft_expired(struct timer_list *t)
+{
+	panic("watchdog: user space stopped responding");
+}
+
+static void qcom_wdt_soft_arm(struct qcom_wdt *wdt)
+{
+	mod_timer(&wdt->soft, jiffies + (wdt->wdd.timeout + 2) * HZ);
+}
+
 static int qcom_wdt_start(struct watchdog_device *wdd)
 {
 	struct qcom_wdt *wdt = to_qcom_wdt(wdd);
@@ -84,6 +101,7 @@ static int qcom_wdt_start(struct watchdog_device *wdd)
 	writel(bark * wdt->rate, wdt_addr(wdt, WDT_BARK_TIME));
 	writel(wdd->timeout * wdt->rate, wdt_addr(wdt, WDT_BITE_TIME));
 	writel(QCOM_WDT_ENABLE, wdt_addr(wdt, WDT_EN));
+	qcom_wdt_soft_arm(wdt);
 	return 0;
 }
 
@@ -91,6 +109,7 @@ static int qcom_wdt_stop(struct watchdog_device *wdd)
 {
 	struct qcom_wdt *wdt = to_qcom_wdt(wdd);
 
+	timer_delete(&wdt->soft);
 	writel(0, wdt_addr(wdt, WDT_EN));
 	return 0;
 }
@@ -100,6 +119,7 @@ static int qcom_wdt_ping(struct watchdog_device *wdd)
 	struct qcom_wdt *wdt = to_qcom_wdt(wdd);
 
 	writel(1, wdt_addr(wdt, WDT_RST));
+	qcom_wdt_soft_arm(wdt);
 	return 0;
 }
 
@@ -329,6 +349,7 @@ static int qcom_wdt_probe(struct platform_device *pdev)
 	wdt->wdd.max_timeout = data->max_tick_count / wdt->rate;
 	wdt->wdd.parent = dev;
 	wdt->layout = data->offset;
+	timer_setup(&wdt->soft, qcom_wdt_soft_expired, 0);
 
 	ret = qcom_wdt_get_bootstatus(dev, wdt, data);
 	if (ret)
@@ -408,3 +429,34 @@ module_platform_driver(qcom_watchdog_driver);
 
 MODULE_DESCRIPTION("QCOM KPSS Watchdog Driver");
 MODULE_LICENSE("GPL v2");
+
+/*
+ * Local bring-up aid for the OnePlus 3T, which has no working display: arm the
+ * watchdog long before the driver probes, so that a hang during boot resets the
+ * phone. The driver finds it running and the watchdog core then keeps it fed.
+ */
+#define OP3T_WDT_BASE	0x09830000
+#define OP3T_WDT_TICKS	(30 * 32764)
+
+static int __init op3t_early_wdt(void)
+{
+	void __iomem *base;
+
+	if (!of_machine_is_compatible("oneplus,oneplus3t"))
+		return 0;
+
+	base = ioremap(OP3T_WDT_BASE, 0x1000);
+	if (!base)
+		return -ENOMEM;
+
+	writel(0, base + reg_offset_data_kpss[WDT_EN]);
+	writel(1, base + reg_offset_data_kpss[WDT_RST]);
+	writel(OP3T_WDT_TICKS, base + reg_offset_data_kpss[WDT_BARK_TIME]);
+	writel(OP3T_WDT_TICKS, base + reg_offset_data_kpss[WDT_BITE_TIME]);
+	writel(QCOM_WDT_ENABLE, base + reg_offset_data_kpss[WDT_EN]);
+	readl(base + reg_offset_data_kpss[WDT_EN]);
+	iounmap(base);
+	pr_info("qcom-wdt: early boot watchdog armed\n");
+	return 0;
+}
+early_initcall(op3t_early_wdt);
