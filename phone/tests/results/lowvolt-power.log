@@ -1,0 +1,7 @@
+1228800:1248000 low=0 865 mV -4099 mW 60C wrong 0
+1228800:1248000 low=1 795 mV -3720 mW 58C wrong 0
+1593600:1708800 low=0 895 mV 3034 mW 71C wrong 0
+1593600:1708800 low=1 870 mV 2761 mW 72C wrong 0
+DONE
+switching: wrong 0, speed changes 3228, arrays on MX (mode 0x0 status 0x380), CPU 865 mV, clusters 1324800/652800 kHz, switched 261 times, failures 0, HMSS 0x10020000, AVS 0x0
+FINISHED

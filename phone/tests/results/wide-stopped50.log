@@ -1,0 +1,17 @@
+15s 91C cpu 1478/1708 gpu 510 batt 31% 40C 212mA wrong 0
+31s 91C cpu 1478/1478 gpu 133 batt 31% 41C 365mA wrong 0
+46s 89C cpu 1228/1248 gpu 133 batt 31% 42C 390mA wrong 0
+61s 92C cpu 1228/1248 gpu 133 batt 31% 43C 633mA wrong 0
+77s 92C cpu 1228/1248 gpu 133 batt 31% 44C 468mA wrong 0
+92s 89C cpu 1228/1248 gpu 133 batt 31% 45C 408mA wrong 0
+107s 92C cpu 1228/1248 gpu 133 batt 31% 45C 654mA wrong 0
+123s 92C cpu 1228/1190 gpu 133 batt 31% 46C 561mA wrong 0
+138s 92C cpu 1228/1248 gpu 133 batt 31% 46C 608mA wrong 0
+153s 93C cpu 1228/1248 gpu 133 batt 31% 47C 523mA wrong 0
+169s 93C cpu 1228/1248 gpu 133 batt 31% 47C 617mA wrong 0
+184s 92C cpu 1228/1036 gpu 133 batt 31% 48C 341mA wrong 0
+199s 94C cpu 1228/1248 gpu 133 batt 31% 48C 765mA wrong 0
+215s 92C cpu 1228/1248 gpu 133 batt 32% 48C 693mA wrong 0
+230s 89C cpu 1036/1036 gpu 133 batt 32% 49C 531mA wrong 0
+246s 90C cpu 1036/1036 gpu 133 batt 32% 49C 481mA wrong 0
+261s 91C cpu 1036/1036 gpu 133 batt 32% 49C 715mA wrong 0

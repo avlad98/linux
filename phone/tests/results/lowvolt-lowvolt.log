@@ -1,0 +1,22 @@
+arrays on APCC (mode 0x10 status 0x7f000383), CPU 890 mV, clusters 960000/940800 kHz, switched 0 times, failures 0, HMSS 0x10020000, AVS 0x0
+arrays on APCC (mode 0x10 status 0x7f000383), CPU 890 mV, clusters 960000/940800 kHz, switched 0 times, failures 0, HMSS 0x10020000, AVS 0x0
+margin 60 960/940 MX 780 mV, checks 1056234 wrong 0 46C real 949/933
+margin 60 1228/1248 MX 855 mV, checks 1326909 wrong 0 53C real 1218/1239
+margin 60 1593/1708 APCC 975 mV, checks 1668962 wrong 0 68C real 1574/1698
+margin 20 960/940 MX 740 mV, checks 1036184 wrong 0 52C real 941/929
+margin 20 1228/1248 MX 815 mV, checks 1348964 wrong 0 55C real 1187/1237
+margin 20 1593/1708 MX 890 mV, checks 1684601 wrong 0 64C real 1575/1696
+margin 0 960/940 MX 720 mV, checks 1044605 wrong 0 52C real 945/932
+margin 0 1228/1248 MX 795 mV, checks 1330518 wrong 0 55C real 1208/1239
+margin 0 1593/1708 MX 870 mV, checks 1678185 wrong 0 64C real 1577/1696
+margin -20 960/940 MX 710 mV, checks 1055833 wrong 0 53C real 944/932
+margin -20 1228/1248 MX 775 mV, checks 1338538 wrong 0 55C real 1213/1238
+margin -20 1593/1708 MX 850 mV, checks 1685804 wrong 0 63C real 1568/1698
+margin -40 960/940 MX 710 mV, checks 1044204 wrong 0 53C real 940/933
+margin -40 1228/1248 MX 755 mV, checks 1351370 wrong 0 55C real 1211/1233
+margin -40 1593/1708 MX 830 mV, checks 1678586 wrong 0 62C real 1572/1697
+margin -60 960/940 MX 710 mV, checks 1051021 wrong 0 53C real 943/932
+margin -60 1228/1248 MX 735 mV, checks 1340543 wrong 0 54C real 1214/1238
+margin -60 1593/1708 MX 810 mV, checks 1690215 wrong 0 61C real 1577/1697
+arrays on APCC (mode 0x10 status 0x7f000383), CPU 905 mV, clusters 1324800/883200 kHz, switched 4 times, failures 0, HMSS 0x10020000, AVS 0x0
+FINISHED

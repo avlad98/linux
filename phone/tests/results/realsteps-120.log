@@ -1,0 +1,17 @@
+-60 865mV real 946/932 checks 1035783 wrong 0 61C end-clock 940
+-60 865mV real 1309/1316 checks 1392272 wrong 0 66C end-clock 1324
+-60 900mV real 1574/1620 checks 1558286 wrong 0 71C end-clock 1632
+-60 1000mV real 1574/2139 checks 1749563 wrong 0 83C end-clock 2073
+-80 865mV real 945/932 checks 1009718 wrong 0 61C end-clock 940
+-80 865mV real 1310/1315 checks 1383049 wrong 0 66C end-clock 1324
+-80 880mV real 1576/1622 checks 1607208 wrong 0 70C end-clock 1632
+-80 980mV real 1577/2138 checks 1767608 wrong 0 81C end-clock 2150
+-100 865mV real 946/932 checks 1013327 wrong 0 62C end-clock 940
+-100 865mV real 1309/1315 checks 1379039 wrong 0 66C end-clock 1324
+-100 865mV real 1572/1621 checks 1613223 wrong 0 70C end-clock 1632
+-100 960mV real 1577/2139 checks 1790465 wrong 0 81C end-clock 2150
+-120 865mV real 945/932 checks 1004505 wrong 0 62C end-clock 940
+-120 865mV real 1308/1315 checks 1406307 wrong 0 66C end-clock 1324
+-120 865mV real 1574/1621 checks 1628060 wrong 0 70C end-clock 1632
+-120 940mV real 1576/2139 checks 1730716 wrong 0 78C end-clock 2150
+FINISHED

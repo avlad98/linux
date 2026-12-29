@@ -1,0 +1,8 @@
+== after #1 top 1593600/2150400 guard active 865000 uV battery 20% 397
+RAM 1 core: read MB/s: 9755 latency ns: 151 
+RAM 4 cores: read MB/s sum 17035, latency avg 174
+full load 35 s, run 1: start 47C, per core 886 854 806 776  average 830.5 MHz, peak 92C, average 915 mV, clocks 1563/1772 MHz, battery 42.0C
+full load 35 s, run 2: start 47C, per core 924 862 928 837  average 887.75 MHz, peak 89C, average 877 mV, clocks 1533/1569 MHz, battery 42.2C
+compress: 1078e-2 s, 715cab82112f, peak 83C, average 879 mV, clocks 1548/1555 MHz, battery 41.2C
+compile: rc 0 12600e-2 s, peak 90C, average 873 mV, clocks 1384/1442 MHz, battery 45.5C
+DONE up 743

@@ -1,0 +1,11 @@
+-20 885mV real 1213/1240 checks 1765603 wrong 0 67C end-clock 1248
+-20 940mV real 1576/1622 checks 2164598 wrong 0 76C end-clock 1632
+-20 970mV real 1578/1775 checks 2231164 wrong 0 81C end-clock 1785
+-20 1000mV real 1576/1909 checks 2280086 wrong 0 84C end-clock 1920
+-20 1040mV real 1576/2139 checks 2284497 wrong 0 84C end-clock 1824
+-40 865mV real 1214/1239 checks 1780841 wrong 0 67C end-clock 1248
+-40 920mV real 1576/1622 checks 2179435 wrong 0 74C end-clock 1632
+-40 950mV real 1577/1775 checks 2209911 wrong 0 77C end-clock 1785
+-40 980mV real 1577/1909 checks 2268858 wrong 0 82C end-clock 1920
+-40 1020mV real 1577/2139 checks 2282893 wrong 0 84C end-clock 1824
+FINISHED

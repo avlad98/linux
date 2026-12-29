@@ -1,0 +1,51 @@
+15s 99C cpu 1036/1785 gpu 133 batt 35% 40C 356mA wrong 0
+30s 89C cpu 1478/1478 gpu 133 batt 35% 42C -662mA wrong 0
+46s 90C cpu 1228/1248 gpu 133 batt 35% 42C -313mA wrong 0
+61s 89C cpu 1228/1248 gpu 133 batt 35% 43C -411mA wrong 0
+76s 90C cpu 1228/1248 gpu 133 batt 34% 44C -461mA wrong 0
+91s 90C cpu 1036/1036 gpu 133 batt 34% 45C -325mA wrong 0
+107s 77C cpu 844/806 gpu 133 batt 34% 45C -25mA wrong 0
+122s 81C cpu 844/806 gpu 133 batt 34% 45C -140mA wrong 0
+138s 76C cpu 652/652 gpu 133 batt 34% 45C -48mA wrong 0
+153s 78C cpu 844/806 gpu 133 batt 34% 44C -230mA wrong 0
+169s 72C cpu 652/652 gpu 133 batt 34% 45C -4mA wrong 0
+184s 74C cpu 652/652 gpu 133 batt 34% 45C -9mA wrong 0
+200s 79C cpu 844/806 gpu 133 batt 34% 45C -69mA wrong 0
+215s 74C cpu 652/652 gpu 133 batt 34% 45C -6mA wrong 0
+231s 73C cpu 652/652 gpu 133 batt 34% 45C -56mA wrong 0
+246s 75C cpu 652/652 gpu 133 batt 34% 45C -5mA wrong 0
+262s 73C cpu 652/652 gpu 133 batt 34% 45C -15mA wrong 0
+277s 75C cpu 652/652 gpu 133 batt 34% 46C -4mA wrong 0
+293s 75C cpu 652/652 gpu 133 batt 34% 46C -67mA wrong 0
+308s 75C cpu 652/652 gpu 133 batt 34% 46C -9mA wrong 0
+324s 73C cpu 652/652 gpu 133 batt 34% 46C -6mA wrong 0
+340s 77C cpu 652/652 gpu 133 batt 34% 46C -7mA wrong 0
+355s 75C cpu 652/652 gpu 133 batt 34% 46C -9mA wrong 0
+371s 77C cpu 652/652 gpu 133 batt 34% 46C -122mA wrong 0
+386s 76C cpu 652/652 gpu 133 batt 34% 46C -50mA wrong 0
+402s 74C cpu 652/652 gpu 133 batt 34% 46C -3mA wrong 0
+417s 76C cpu 652/652 gpu 133 batt 34% 46C -4mA wrong 0
+433s 77C cpu 652/652 gpu 133 batt 34% 47C -3mA wrong 0
+448s 76C cpu 652/652 gpu 133 batt 34% 47C -6mA wrong 0
+464s 75C cpu 652/652 gpu 133 batt 34% 47C -8mA wrong 0
+479s 77C cpu 652/652 gpu 133 batt 34% 47C -16mA wrong 0
+495s 75C cpu 652/652 gpu 133 batt 34% 47C -6mA wrong 0
+510s 77C cpu 652/652 gpu 133 batt 34% 47C -44mA wrong 0
+526s 78C cpu 652/652 gpu 133 batt 34% 47C -59mA wrong 0
+541s 77C cpu 652/652 gpu 133 batt 34% 47C -58mA wrong 0
+557s 76C cpu 652/652 gpu 133 batt 34% 47C -3mA wrong 0
+572s 76C cpu 652/652 gpu 133 batt 34% 47C -4mA wrong 0
+588s 77C cpu 652/652 gpu 133 batt 34% 47C -12mA wrong 0
+603s 76C cpu 652/652 gpu 133 batt 34% 47C -10mA wrong 0
+619s 78C cpu 652/652 gpu 133 batt 34% 47C -5mA wrong 0
+634s 78C cpu 652/652 gpu 133 batt 34% 47C -20mA wrong 0
+650s 77C cpu 652/652 gpu 133 batt 34% 48C -33mA wrong 0
+665s 78C cpu 652/652 gpu 133 batt 34% 48C -66mA wrong 0
+681s 76C cpu 652/652 gpu 133 batt 34% 48C -64mA wrong 0
+697s 77C cpu 652/652 gpu 133 batt 34% 48C -11mA wrong 0
+712s 77C cpu 652/652 gpu 133 batt 34% 48C -4mA wrong 0
+727s 69C cpu 652/652 gpu 133 batt 34% 48C -2mA wrong 0
+memory 3500 MB passes 433 wrong 0
+pictures 1480 wrong 0  glerror 0 | ms: float 430 trig-exp 892 integer 563 half 334 textures 1372 triangles-blend 87 antialias 126 compute 71 branches 855 copies 124
+CPU checks 107184894, peak 99C
+ALL-PASSED
