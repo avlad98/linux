@@ -1,0 +1,13 @@
+device.env
+build/
+build.log
+modroot/
+release/
+fw-builtin/
+*.img
+Image*
+*.ko
+*.bin
+*.mbn
+__pycache__/
+/btop/btop

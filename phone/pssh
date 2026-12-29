@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run a command on the phone as root
+h=$PHONE; . "$(dirname "$0")/device.env"
+exec ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=6 root@${h:-$PHONE} "$@"
