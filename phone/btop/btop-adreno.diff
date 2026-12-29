@@ -1,0 +1,254 @@
+diff --git a/src/btop.cpp b/src/btop.cpp
+index 01e20d9..0619c7d 100644
+--- a/src/btop.cpp
++++ b/src/btop.cpp
+@@ -229,6 +229,9 @@ void clean_quit(int sig) {
+ 	Gpu::Nvml::shutdown();
+ 	Gpu::Rsmi::shutdown();
+ 	Gpu::Asysfs::shutdown();
++	#ifdef __linux__
++	Gpu::Adreno::shutdown();
++	#endif
+ 	#ifdef __APPLE__
+ 	Gpu::AppleSilicon::shutdown();
+ 	#endif
+diff --git a/src/btop_config.cpp b/src/btop_config.cpp
+index 5726c16..6bfc217 100644
+--- a/src/btop_config.cpp
++++ b/src/btop_config.cpp
+@@ -263,7 +263,7 @@ namespace Config {
+ 		{"rsmi_measure_pcie_speeds",
+ 								"#* Measure PCIe throughput on AMD cards, may impact performance on certain cards."},
+ 		{"gpu_mirror_graph",	"#* Horizontally mirror the GPU graph."},
+-		{"shown_gpus",			"#* Set which GPU vendors to show. Available values are \"nvidia amd intel apple\""},
++		{"shown_gpus",			"#* Set which GPU vendors to show. Available values are \"nvidia amd intel apple adreno\""},
+ 		{"custom_gpu_name0",	"#* Custom gpu0 model name, empty string to disable."},
+ 		{"custom_gpu_name1",	"#* Custom gpu1 model name, empty string to disable."},
+ 		{"custom_gpu_name2",	"#* Custom gpu2 model name, empty string to disable."},
+@@ -313,7 +313,7 @@ namespace Config {
+ 		{"custom_gpu_name4", ""},
+ 		{"custom_gpu_name5", ""},
+ 		{"show_gpu_info", "Auto"},
+-		{"shown_gpus", "nvidia amd intel apple"}
++		{"shown_gpus", "nvidia amd intel apple adreno"}
+ 	#endif
+ 	};
+ 	std::unordered_map<std::string_view, string> stringsTmp;
+diff --git a/src/btop_shared.hpp b/src/btop_shared.hpp
+index 434cac3..894a9be 100644
+--- a/src/btop_shared.hpp
++++ b/src/btop_shared.hpp
+@@ -190,6 +190,11 @@ namespace Gpu {
+ 	namespace Asysfs {
+ 		extern bool shutdown();
+ 	}
++	#ifdef __linux__
++	namespace Adreno {
++		extern bool shutdown();
++	}
++	#endif
+ 	#ifdef __APPLE__
+ 	namespace AppleSilicon {
+ 		extern bool shutdown();
+diff --git a/src/linux/btop_collect.cpp b/src/linux/btop_collect.cpp
+index 21ad805..d8eddf2 100644
+--- a/src/linux/btop_collect.cpp
++++ b/src/linux/btop_collect.cpp
+@@ -317,6 +317,19 @@ namespace Gpu {
+ 		uint32_t device_count = 0;
+ 		vector<device_paths> devices;
+ 	}
++	//? Qualcomm Adreno (msm driver): sysfs for clock and temperature, DRM fdinfo for load and memory.
++	namespace Adreno {
++		bool initialized = false;
++		bool init();
++		bool shutdown();
++		template <bool is_init> bool collect(gpu_info* gpus_slice);
++		uint32_t device_count = 0;
++		std::filesystem::path freq_path;
++		vector<std::filesystem::path> temp_paths;
++		std::unordered_map<string, unsigned long long> client_ns;
++		unsigned long long load_busy = 0, load_total = 0;
++		std::chrono::steady_clock::time_point last_sample;
++	}
+ }
+ 
+ #endif // GPU_SUPPORT
+@@ -405,6 +418,10 @@ namespace Shared {
+ 			Gpu::Intel::init();
+ 		}
+ 
++		if (shown_gpus.contains("adreno")) {
++			Gpu::Adreno::init();
++		}
++
+ 		if (not Gpu::gpu_names.empty()) {
+ 			for (auto const& [key, _] : Gpu::gpus[0].gpu_percent)
+ 				Cpu::available_fields.push_back(key);
+@@ -2211,6 +2228,158 @@ namespace Gpu {
+ 		template bool collect<1>(gpu_info*);
+ 	}
+ 
++	namespace Adreno {
++		static long long read_ll(const std::filesystem::path& path) {
++			try { return std::stoll(readfile(path, "0")); }
++			catch (const std::exception&) { return 0; }
++		}
++
++		//? Sum GPU time and resident memory over all DRM clients this user may inspect.
++		//? The GPU has no memory of its own, so the memory is system RAM.
++		static void read_clients(std::unordered_map<string, unsigned long long>& busy_ns, long long& mem_used) {
++			std::error_code ec;
++			for (const auto& proc : std::filesystem::directory_iterator("/proc", ec)) {
++				const string pid = proc.path().filename().string();
++				if (pid.empty() or not std::ranges::all_of(pid, [](char c) { return c >= '0' and c <= '9'; })) continue;
++				std::error_code fd_ec;
++				std::filesystem::directory_iterator it(proc.path() / "fd", fd_ec), end;
++				for (; not fd_ec and it != end; it.increment(fd_ec)) {
++					std::error_code link_ec;
++					const auto target = std::filesystem::read_symlink(it->path(), link_ec);
++					if (link_ec or not target.string().starts_with("/dev/dri/")) continue;
++					std::ifstream info(proc.path() / "fdinfo" / it->path().filename());
++					string key, driver, client, unit;
++					unsigned long long ns = 0, mem = 0;
++					for (string line; std::getline(info, line);) {
++						std::istringstream fields(line);
++						fields >> key;
++						if (key == "drm-driver:") fields >> driver;
++						else if (key == "drm-client-id:") fields >> client;
++						else if (key == "drm-engine-gpu:") fields >> ns;
++						else if (key.starts_with("drm-resident-")) {
++							unsigned long long value = 0;
++							unit.clear();
++							fields >> value >> unit;
++							mem += unit == "KiB" ? value << 10 : unit == "MiB" ? value << 20 : value;
++						}
++					}
++					//? Several descriptors can share one client: count it once.
++					if (driver != "msm" or client.empty() or not busy_ns.emplace(client, ns).second) continue;
++					mem_used += (long long)mem;
++				}
++			}
++		}
++
++		bool init() {
++			if (initialized) return false;
++			std::error_code ec;
++			std::filesystem::path device;
++			for (const auto& entry : std::filesystem::directory_iterator("/sys/class/drm", ec)) {
++				if (not entry.path().filename().string().starts_with("renderD")) continue;
++				if (readfile(entry.path() / "device/uevent", "").contains("qcom,adreno")) {
++					device = entry.path() / "device";
++					break;
++				}
++			}
++			if (device.empty()) return false;
++
++			//? "qcom,adreno-530.2" -> 530
++			string model;
++			const string uevent = readfile(device / "uevent", "");
++			if (const auto pos = uevent.find("qcom,adreno-"); pos != string::npos)
++				for (size_t i = pos + 12; i < uevent.size() and uevent[i] >= '0' and uevent[i] <= '9'; ++i) model += uevent[i];
++
++			for (const auto& entry : std::filesystem::directory_iterator(device / "devfreq", ec))
++				freq_path = entry.path() / "cur_freq";
++			temp_paths.clear();
++			for (const auto& entry : std::filesystem::directory_iterator("/sys/class/thermal", ec))
++				if (entry.path().filename().string().starts_with("thermal_zone") and readfile(entry.path() / "type", "").starts_with("gpu"))
++					temp_paths.push_back(entry.path() / "temp");
++
++			device_count = 1;
++			gpus.resize(gpus.size() + 1);
++			gpu_names.push_back(model.empty() ? "Adreno GPU" : "Adreno " + model);
++			initialized = true;
++			Adreno::collect<1>(&gpus.back());
++			return true;
++		}
++
++		bool shutdown() {
++			if (not initialized) return false;
++			client_ns.clear();
++			device_count = 0;
++			initialized = false;
++			return true;
++		}
++
++		template <bool is_init> bool collect(gpu_info* gpus_slice) {
++			if (not initialized) return false;
++			gpu_info& gpu = *gpus_slice;
++
++			if constexpr (is_init) {
++				gpu.supported_functions = {
++					.gpu_utilization = true,
++					.mem_utilization = false,
++					.gpu_clock = not freq_path.empty(),
++					.mem_clock = false,
++					.pwr_usage = false,
++					.pwr_state = false,
++					.temp_info = not temp_paths.empty(),
++					.mem_total = true,
++					.mem_used = true,
++					.pcie_txrx = false,
++					.encoder_utilization = false,
++					.decoder_utilization = false,
++				};
++				gpu.mem_total = Mem::get_totalMem();
++			}
++
++			std::unordered_map<string, unsigned long long> now_ns;
++			gpu.mem_used = 0;
++			read_clients(now_ns, gpu.mem_used);
++			const auto now = std::chrono::steady_clock::now();
++			long long percent = 0;
++			if constexpr (not is_init) {
++				unsigned long long busy = 0;
++				for (const auto& [client, ns] : now_ns) {
++					const auto old = client_ns.find(client);
++					const unsigned long long before = old == client_ns.end() ? 0 : old->second;
++					if (ns > before) busy += ns - before;
++				}
++				const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(now - last_sample).count();
++				if (elapsed > 0) percent = std::clamp((long long)std::round((double)busy * 100.0 / (double)elapsed), 0LL, 100LL);
++			}
++			client_ns = std::move(now_ns);
++			last_sample = now;
++			//? The msm driver counts no GPU time per client on A5xx: the gpuload module gives the total load.
++			if (std::ifstream load("/sys/module/gpuload/parameters/load"); load) {
++				unsigned long long busy = 0, total = 0;
++				if (load >> busy >> total) {
++					if constexpr (not is_init)
++						percent = total > load_total and busy >= load_busy
++							? std::clamp((long long)((busy - load_busy) * 100 / (total - load_total)), 0LL, 100LL) : 0;
++					load_busy = busy;
++					load_total = total;
++				}
++			}
++			gpu.gpu_percent.at("gpu-totals").push_back(percent);
++
++			if (gpu.mem_total > 0)
++				gpu.gpu_percent.at("gpu-vram-totals").push_back(
++					std::clamp((long long)std::round((double)gpu.mem_used * 100.0 / (double)gpu.mem_total), 0LL, 100LL));
++			if (not freq_path.empty()) gpu.gpu_clock_speed = (unsigned int)(read_ll(freq_path) / 1'000'000);
++			if (not temp_paths.empty()) {
++				long long hottest = 0;
++				for (const auto& path : temp_paths) hottest = std::max(hottest, read_ll(path));
++				gpu.temp.push_back(hottest / 1000);
++			}
++			return true;
++		}
++
++		template bool collect<0>(gpu_info*);
++		template bool collect<1>(gpu_info*);
++	}
++
+ 	//? Collect data from GPU-specific libraries
+ 	auto collect(bool no_update) -> vector<gpu_info>& {
+ 		if (Runner::stopping or (no_update and not gpus.empty())) return gpus;
+@@ -2222,6 +2391,7 @@ namespace Gpu {
+ 		Rsmi::collect<0>(gpus.data() + Nvml::device_count); // size = Rsmi::device_count
+ 		Asysfs::collect<0>(gpus.data() + Nvml::device_count + Rsmi::device_count); // size = Asysfs::device_count
+ 		Intel::collect<0>(gpus.data() + Nvml::device_count + Rsmi::device_count + Asysfs::device_count); // size = Intel::device_count
++		Adreno::collect<0>(gpus.data() + Nvml::device_count + Rsmi::device_count + Asysfs::device_count + Intel::device_count); // size = Adreno::device_count
+ 
+ 		//* Calculate average usage
+ 		long long avg = 0;
