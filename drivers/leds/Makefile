@@ -128,3 +128,4 @@ obj-y					+= blink/
 
 # Simatic LED drivers
 obj-y					+= simatic/
+obj-$(CONFIG_LEDS_PMI8994_TORCH) += leds-pmi8994-torch.o

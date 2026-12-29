@@ -1059,6 +1059,12 @@ source "drivers/leds/blink/Kconfig"
 comment "Flash and Torch LED drivers"
 source "drivers/leds/flash/Kconfig"
 
+config LEDS_PMI8994_TORCH
+	tristate "Flashlight on Qualcomm PMI8994/PMI8996"
+	depends on LEDS_CLASS && MFD_SPMI_PMIC && OF
+	help
+	  Torch mode of the two camera flash LEDs.
+
 comment "RGB LED drivers"
 source "drivers/leds/rgb/Kconfig"
 
