@@ -1,0 +1,8 @@
+# wide CPU test at every speed step (both clusters together), then while switching speed constantly. usage: steps.sh SECONDS_PER_STEP SWITCH_SECONDS
+P=/sys/devices/system/cpu/cpufreq; V=$(for r in /sys/class/regulator/*; do [ "$(cat $r/name)" = s11 ] && echo $r/microvolts; done); mkdir -p /run/tt; cp -n /root/tt/cpuall /root/tt/ref.bin /run/tt/; cd /run/tt
+G=$(systemctl show -p MainPID --value op3t-guard); kill -STOP $G; trap 'for p in 0 2; do echo schedutil > $P/policy$p/scaling_governor; done; kill -CONT $G' EXIT
+for p in 0 2; do echo userspace > $P/policy$p/scaling_governor; done; A=$(cat $P/policy0/scaling_available_frequencies); B=$(cat $P/policy2/scaling_available_frequencies); set -- $1 $2 $B; T=$1; SW=$2; shift 2; k=0; tw=0; tn=0
+run(){ for c in 0 1 2 3; do taskset -c $c ./cpuall run ref.bin $1 > c$c & done; }
+sum(){ awk '{n+=$2;w+=$4}END{print n, w}' c0 c1 c2 c3; }
+for b in "$@"; do k=$((k+1)); a=$(echo $A | cut -d' ' -f$k); [ -n "$a" ] || a=$(echo $A | cut -d' ' -f$((k-9))); echo $a > $P/policy0/scaling_setspeed; echo $b > $P/policy2/scaling_setspeed; run $T; sleep .2; v=$(cat $V); q="$(cat $P/policy0/scaling_cur_freq)/$(cat $P/policy2/scaling_cur_freq)"; wait; r=$(sum); tn=$((tn+${r% *})); tw=$((tw+${r#* })); printf '%s@%s:%s ' $q $((v/1000)) ${r#* }; done; echo; echo "steps $k checks $tn wrong $tw"
+run $SW; e=$(($(cut -d. -f1 /proc/uptime)+SW)); s=0; while [ $(cut -d. -f1 /proc/uptime) -lt $e ]; do for x in "2342400 307200" "307200 2553600" "1286400 1363200" "2342400 2553600" "307200 307200" "1593600 1824000"; do echo ${x% *} > $P/policy0/scaling_setspeed; echo ${x#* } > $P/policy2/scaling_setspeed; s=$((s+1)); done; done; wait; echo "switching: $s changes, $(sum) (checks, wrong)"; cat c?

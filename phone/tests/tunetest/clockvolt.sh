@@ -1,0 +1,4 @@
+# real clock at top speeds against the current voltage (needs a lowered supply offset of 0): prints the supply voltage too
+P=/sys/devices/system/cpu/cpufreq; T=/root/truemhz; V=$(for r in /sys/class/regulator/*; do [ "$(cat $r/name)" = s11 ] && echo $r/microvolts; done); systemctl stop op3t-guard; sleep 1; for p in 0 2; do cat $P/policy$p/cpuinfo_max_freq > $P/policy$p/scaling_max_freq; echo userspace > $P/policy$p/scaling_governor; done; M=$(cat $P/policy0/cpuinfo_max_freq)
+for other in 307200 1440000 $M; do echo $other > $P/policy0/scaling_setspeed; r=; for f in 1440000 1516800 1593600 1824000 2150400 2342400 $(cat $P/policy2/cpuinfo_max_freq); do echo $f > $P/policy2/scaling_setspeed; sleep .05; r="$r $((f/1000))@$(($(cat $V)/1000))mV:$(taskset -c 2 $T 1)"; done; echo "slow cores $((other/1000)):$r"; done
+for p in 0 2; do echo schedutil > $P/policy$p/scaling_governor; done; systemctl start op3t-guard

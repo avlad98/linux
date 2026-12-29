@@ -1,0 +1,2 @@
+# stops the combined test if the battery reaches 50.0 C; runs on the phone, so it works even when logins are slow
+while systemctl is-active -q wide; do t=$(cat /sys/class/power_supply/bq27541-0/temp); [ "$t" -ge 500 ] && { echo "$(cut -d. -f1 /proc/uptime) battery $t: stopped" >> /root/tt/battwatch.log; systemctl stop wide; }; v=$(cat /sys/class/power_supply/bq27541-0/voltage_now); [ "$v" -lt 3400000 ] && l=$((l+1)) || l=0; [ $l -ge 3 ] && { echo "$(cut -d. -f1 /proc/uptime) battery $v uV: stopped" >> /root/tt/battwatch.log; systemctl stop wide; }; sleep 3; done

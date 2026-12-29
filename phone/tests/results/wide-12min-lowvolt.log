@@ -1,0 +1,51 @@
+16s 85C cpu 1593/1747 gpu 748 batt 0% 30C -366mA wrong 0
+31s 84C cpu 979/1747 gpu 748 batt 0% 31C 166mA wrong 0
+46s 77C cpu 1593/1593 gpu 748 batt 0% 33C -3mA wrong 0
+61s 85C cpu 1593/1593 gpu 748 batt 0% 34C 105mA wrong 0
+77s 86C cpu 1593/1056 gpu 748 batt 0% 35C 29mA wrong 0
+92s 90C cpu 1593/1593 gpu 748 batt 0% 36C 195mA wrong 0
+107s 83C cpu 1593/1593 gpu 748 batt 0% 37C -42mA wrong 0
+122s 81C cpu 1132/1132 gpu 748 batt 0% 38C 369mA wrong 0
+138s 85C cpu 1440/1440 gpu 748 batt 0% 39C 49mA wrong 0
+153s 84C cpu 1286/1286 gpu 748 batt 0% 39C 245mA wrong 0
+168s 84C cpu 1286/1286 gpu 214 batt 0% 40C 207mA wrong 0
+184s 83C cpu 1286/1286 gpu 748 batt 0% 40C 237mA wrong 0
+199s 84C cpu 1286/1286 gpu 624 batt 0% 41C 149mA wrong 0
+214s 84C cpu 1286/1286 gpu 748 batt 0% 41C 277mA wrong 0
+230s 83C cpu 1132/1132 gpu 748 batt 0% 42C 283mA wrong 0
+245s 83C cpu 1132/1132 gpu 748 batt 0% 42C 297mA wrong 0
+260s 86C cpu 1286/1286 gpu 748 batt 0% 43C 213mA wrong 0
+276s 83C cpu 1132/1132 gpu 652 batt 0% 43C 335mA wrong 0
+291s 84C cpu 1132/1132 gpu 748 batt 0% 43C 363mA wrong 0
+306s 82C cpu 1132/1132 gpu 748 batt 0% 44C 288mA wrong 0
+322s 84C cpu 1132/1132 gpu 748 batt 0% 44C 308mA wrong 0
+337s 85C cpu 979/979 gpu 748 batt 0% 44C 299mA wrong 0
+352s 81C cpu 979/691 gpu 214 batt 0% 45C 400mA wrong 0
+368s 83C cpu 1132/1132 gpu 401 batt 0% 45C 400mA wrong 0
+383s 83C cpu 1132/1132 gpu 401 batt 0% 45C 379mA wrong 0
+398s 83C cpu 1132/1132 gpu 401 batt 0% 45C 340mA wrong 0
+413s 81C cpu 1132/1132 gpu 401 batt 0% 46C 386mA wrong 0
+429s 83C cpu 1132/1132 gpu 401 batt 0% 46C 343mA wrong 0
+444s 84C cpu 1132/1132 gpu 401 batt 0% 46C 354mA wrong 0
+459s 85C cpu 1132/1132 gpu 401 batt 0% 46C 395mA wrong 0
+475s 85C cpu 1132/1132 gpu 401 batt 0% 47C 355mA wrong 0
+490s 85C cpu 979/979 gpu 401 batt 0% 47C 403mA wrong 0
+505s 85C cpu 979/979 gpu 401 batt 0% 47C 385mA wrong 0
+521s 83C cpu 979/979 gpu 214 batt 0% 47C 389mA wrong 0
+536s 86C cpu 979/979 gpu 401 batt 0% 47C 380mA wrong 0
+552s 83C cpu 902/902 gpu 214 batt 0% 48C 408mA wrong 0
+567s 82C cpu 902/902 gpu 214 batt 0% 48C 123mA wrong 0
+582s 82C cpu 902/902 gpu 214 batt 0% 48C 250mA wrong 0
+597s 81C cpu 902/902 gpu 214 batt 0% 48C 168mA wrong 0
+613s 80C cpu 902/902 gpu 214 batt 0% 48C 239mA wrong 0
+628s 81C cpu 902/902 gpu 214 batt 0% 48C 104mA wrong 0
+643s 82C cpu 902/902 gpu 214 batt 0% 48C 250mA wrong 0
+658s 80C cpu 902/902 gpu 214 batt 0% 48C 152mA wrong 0
+674s 82C cpu 902/902 gpu 214 batt 0% 48C 208mA wrong 0
+689s 81C cpu 902/902 gpu 214 batt 0% 48C 77mA wrong 0
+705s 80C cpu 902/902 gpu 214 batt 0% 48C 259mA wrong 0
+720s 81C cpu 902/902 gpu 214 batt 0% 48C 25mA wrong 0
+memory 3500 MB passes 608 wrong 0
+pictures 2940 wrong 0  glerror 0 | ms: float 170 trig-exp 293 integer 190 half 123 textures 1139 triangles-blend 51 antialias 78 compute 35 branches 287 copies 78
+CPU checks 156673106, peak 91C
+ALL-PASSED

@@ -1,0 +1,4 @@
+# real clock (light test) for every speed step of both clusters, steps up then down; flags anything 5% off
+P=/sys/devices/system/cpu/cpufreq; T=/root/truemhz; systemctl stop op3t-guard; sleep 1; for p in 0 2; do cat $P/policy$p/cpuinfo_max_freq > $P/policy$p/scaling_max_freq; echo userspace > $P/policy$p/scaling_governor; done
+for p in 0 2; do o=$((2-p)); echo 979200 > $P/policy$o/scaling_setspeed; L=$(cat $P/policy$p/scaling_available_frequencies); for d in up down; do r=; [ $d = down ] && L=$(echo $L | tr ' ' '\n' | tac); for f in $L; do echo $f > $P/policy$p/scaling_setspeed; sleep .05; m=$(taskset -c $p $T 1); c=$((f/1000)); [ $((m*100)) -lt $((c*95)) ] && r="$r [$c:$m]" || r="$r $c:$m"; done; echo "policy$p $d:$r"; done; done
+for p in 0 2; do echo schedutil > $P/policy$p/scaling_governor; done; systemctl start op3t-guard; cat /sys/class/thermal/thermal_zone*/temp | awk '$1<150000' | sort -n | tail -1; cat $P/policy*/scaling_governor
