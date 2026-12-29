@@ -5,15 +5,47 @@
 
 /dts-v1/;
 
+#include "msm8996pro.dtsi"
 #include "msm8996-oneplus-common.dtsi"
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/input/linux-event-codes.h>
 
 / {
 	model = "OnePlus 3T";
 	compatible = "oneplus,oneplus3t", "qcom,msm8996";
 	chassis-type = "handset";
+	qcom,msm-id = <305 0x10001>,
+		      <305 0x10000>;
+	qcom,pmic-id = <0x20009 0x2000a 0x00 0x00>,
+		       <0x20009 0x10013 0x00 0x00>;
 	qcom,board-id = <8 0 15811 26>,
 			<8 0 15811 27>,
 			<8 0 15811 28>;
+
+	clocks {
+		/* div1-clk needs a platform device, or the audio codec waits for it forever */
+		compatible = "simple-bus";
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-0 = <&volume_keys>;
+		pinctrl-names = "default";
+
+		key-volume-up {
+			label = "Volume Up";
+			gpios = <&pm8994_gpios 3 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEUP>;
+			debounce-interval = <15>;
+		};
+
+		key-volume-down {
+			label = "Volume Down";
+			gpios = <&pm8994_gpios 2 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEDOWN>;
+			debounce-interval = <15>;
+		};
+	};
 };
 
 &adsp_pil {
@@ -44,10 +76,568 @@
 	firmware-name = "qcom/msm8996/oneplus3t/slpi.mbn";
 	px-supply = <&vreg_lvs2a>;
 
-	status = "okay";
+	status = "disabled";
 };
 
 &venus {
 	firmware-name = "qcom/msm8996/oneplus3t/venus.mbn";
 	status = "okay";
+};
+
+/*
+ * No USB ID detection: start as a device (USB network to a PC) and allow
+ * switching to host for a dock through /sys/class/usb_role/.
+ */
+&usb3 {
+	qcom,select-utmi-as-pipe-clk;
+};
+
+&usb3_dwc3 {
+	dr_mode = "otg";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
+	/* With LPM the phone cannot send first on an idle link, which stalls SSH. */
+	snps,usb2-gadget-lpm-disable;
+};
+
+/*
+ * msm8996.dtsi has passive CPU trips but no cooling maps, so without these the
+ * CPUs run flat out until the critical-temperature shutdown.
+ */
+&{/thermal-zones/cpu0-thermal} {
+	cooling-maps {
+		map0 {
+			trip = <&cpu0_alert0>;
+			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+&{/thermal-zones/cpu1-thermal} {
+	cooling-maps {
+		map0 {
+			trip = <&cpu1_alert0>;
+			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+&{/thermal-zones/cpu2-thermal} {
+	cooling-maps {
+		map0 {
+			trip = <&cpu2_alert0>;
+			cooling-device = <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+&{/thermal-zones/cpu3-thermal} {
+	cooling-maps {
+		map0 {
+			trip = <&cpu3_alert0>;
+			cooling-device = <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+/* The display is broken, so the notification LED is the only local status. */
+&pmi8994_lpg {
+	qcom,power-source = <1>;
+	status = "okay";
+
+	led@1 {
+		reg = <1>;
+		color = <LED_COLOR_ID_BLUE>;
+		function = LED_FUNCTION_STATUS;
+	};
+
+	led@2 {
+		reg = <2>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = LED_FUNCTION_HEARTBEAT;
+		linux,default-trigger = "heartbeat";
+	};
+
+	led@3 {
+		reg = <3>;
+		color = <LED_COLOR_ID_RED>;
+		function = LED_FUNCTION_POWER;
+		panic-indicator;
+	};
+};
+
+&{/soc@0} {
+	watchdog@9830000 {
+		compatible = "qcom,kpss-wdt";
+		reg = <0x09830000 0x1000>;
+		clocks = <&sleep_clk>;
+		timeout-sec = <30>;
+	};
+};
+
+/* A load switch: it has no voltage control, and asking for one makes every RPM regulator fail. */
+&vreg_lvs2a {
+	/delete-property/ regulator-min-microvolt;
+	/delete-property/ regulator-max-microvolt;
+};
+
+/*
+ * One rail feeds both CPU clusters and the CBF cache clock. Stay above 850 mV:
+ * below that the array power mux (APM) must be switched, which mainline does not do.
+ */
+&vdd_apcc {
+	regulator-min-microvolt = <865000>;
+	regulator-max-microvolt = <1140000>;
+	/delete-property/ regulator-max-step-microvolt;
+};
+
+&cpu0 {
+	cpu-supply = <&vdd_apcc>;
+};
+
+&cpu1 {
+	cpu-supply = <&vdd_apcc>;
+};
+
+&cpu2 {
+	cpu-supply = <&vdd_apcc>;
+};
+
+&cpu3 {
+	cpu-supply = <&vdd_apcc>;
+};
+
+/* BEGIN CPU VOLTAGES (gen-cpu-volt.py) */
+&cluster0_opp {
+	opp-307200000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-384000000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-460800000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-537600000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-614400000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-691200000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-768000000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-844800000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-902400000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-979200000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1056000000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1132800000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1209600000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1286400000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1363200000 {
+		opp-microvolt = <900000 900000 1140000>;
+	};
+	opp-1440000000 {
+		opp-microvolt = <905000 905000 1140000>;
+	};
+	opp-1516800000 {
+		opp-microvolt = <915000 915000 1140000>;
+	};
+	opp-1593600000 {
+		opp-microvolt = <920000 920000 1140000>;
+	};
+	opp-1996800000 {
+		opp-microvolt = <960000 960000 1140000>;
+	};
+	opp-2188800000 {
+		opp-microvolt = <980000 980000 1140000>;
+	};
+};
+
+&cluster1_opp {
+	opp-307200000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-384000000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-460800000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-537600000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-614400000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-691200000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-748800000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-825600000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-902400000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-979200000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1056000000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1132800000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1209600000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1286400000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1363200000 {
+		opp-microvolt = <890000 890000 1140000>;
+	};
+	opp-1440000000 {
+		opp-microvolt = <900000 900000 1140000>;
+	};
+	opp-1516800000 {
+		opp-microvolt = <905000 905000 1140000>;
+	};
+	opp-1593600000 {
+		opp-microvolt = <910000 910000 1140000>;
+	};
+	opp-1670400000 {
+		opp-microvolt = <920000 920000 1140000>;
+	};
+	opp-1747200000 {
+		opp-microvolt = <925000 925000 1140000>;
+	};
+	opp-1824000000 {
+		opp-microvolt = <930000 930000 1140000>;
+	};
+	opp-1900800000 {
+		opp-microvolt = <940000 940000 1140000>;
+	};
+	opp-1977600000 {
+		opp-microvolt = <945000 945000 1140000>;
+	};
+	opp-2054400000 {
+		opp-microvolt = <950000 950000 1140000>;
+	};
+	opp-2150400000 {
+		opp-microvolt = <960000 960000 1140000>;
+	};
+	opp-2246400000 {
+		opp-microvolt = <965000 965000 1140000>;
+	};
+	opp-2342400000 {
+		opp-microvolt = <975000 975000 1140000>;
+	};
+};
+
+/* END CPU VOLTAGES */
+/* BEGIN OVERCLOCK */
+&cluster0_opp {
+	opp-2265600000 {
+		opp-hz = /bits/ 64 <2265600000>;
+		opp-supported-hw = <0x10>;
+		clock-latency-ns = <200000>;
+		opp-peak-kBps = <1593600>;
+		opp-microvolt = <990000 990000 1140000>;
+	};
+	opp-2342400000 {
+		opp-hz = /bits/ 64 <2342400000>;
+		opp-supported-hw = <0x10>;
+		clock-latency-ns = <200000>;
+		opp-peak-kBps = <1593600>;
+		opp-microvolt = <990000 990000 1140000>;
+	};
+};
+
+&cluster1_opp {
+	opp-2419200000 {
+		opp-hz = /bits/ 64 <2419200000>;
+		opp-supported-hw = <0x10>;
+		clock-latency-ns = <200000>;
+		opp-peak-kBps = <1593600>;
+		opp-microvolt = <990000 990000 1140000>;
+	};
+	opp-2496000000 {
+		opp-hz = /bits/ 64 <2496000000>;
+		opp-supported-hw = <0x10>;
+		clock-latency-ns = <200000>;
+		opp-peak-kBps = <1593600>;
+		opp-microvolt = <990000 990000 1140000>;
+	};
+	opp-2553600000 {
+		opp-hz = /bits/ 64 <2553600000>;
+		opp-supported-hw = <0x10>;
+		clock-latency-ns = <200000>;
+		opp-peak-kBps = <1593600>;
+		opp-microvolt = <990000 990000 1140000>;
+	};
+};
+/* END OVERCLOCK */
+
+/*
+ * 748.8 MHz is correct down to at least 820 mV with every kind of GPU work
+ * (tunetest/gpuall.py). 806.4 MHz resets the phone at 940 mV, so it is not offered.
+ */
+&vdd_gfx {
+	regulator-min-microvolt = <900000>;
+	regulator-max-microvolt = <900000>;
+};
+
+/* GPU OVERCLOCK: above the 652.8 MHz stock maximum */
+&gpu_opp_table {
+	opp-691200000 {
+		opp-hz = /bits/ 64 <691200000>;
+		opp-supported-hw = <0x01>;
+	};
+	opp-748800000 {
+		opp-hz = /bits/ 64 <748800000>;
+		opp-supported-hw = <0x01>;
+	};
+};
+
+&pm8994_gpios {
+	volume_keys: volume-keys-state {
+		pins = "gpio2", "gpio3";
+		function = PMIC_GPIO_FUNC_NORMAL;
+		input-enable;
+		bias-pull-up;
+		power-source = <PM8994_GPIO_S4>;
+	};
+};
+
+&pmi8994_haptics {
+	qcom,vmax-mv = <2700>;
+	status = "okay";
+};
+
+/* Only three of the audio front ends exist; the card fails to load with the others. */
+&sound {
+	/* the microphones named in audio-routing must be declared */
+	widgets = "Microphone", "Headset Mic",
+		  "Microphone", "Primary Mic",
+		  "Microphone", "Noise Mic";
+	/* a microphone feeds the codec input; its bias is only a supply */
+	audio-routing = "RX_BIAS", "MCLK",
+			"AMIC2", "MIC BIAS2",
+			"AMIC2", "Headset Mic",
+			"AMIC4", "MIC BIAS1",
+			"AMIC4", "Primary Mic",
+			"AMIC5", "MIC BIAS3",
+			"AMIC5", "Noise Mic",
+			/* recording needs the master clock too, not only playback */
+			"AMIC2", "MCLK",
+			"AMIC4", "MCLK",
+			"AMIC5", "MCLK";
+	pinctrl-0 = <&quat_mi2s_default>;
+	pinctrl-names = "default";
+
+	/* without this the speaker cannot be fed from the audio DSP */
+	speaker-dai-link {
+		platform {
+			sound-dai = <&q6routing>;
+		};
+	};
+
+	/delete-node/ mm4-dai-link;
+	/delete-node/ mm5-dai-link;
+	/delete-node/ mm6-dai-link;
+	/delete-node/ mm7-dai-link;
+	/delete-node/ mm8-dai-link;
+	/delete-node/ mm9-dai-link;
+	/delete-node/ mm10-dai-link;
+	/delete-node/ mm11-dai-link;
+	/delete-node/ mm12-dai-link;
+	/delete-node/ mm13-dai-link;
+	/delete-node/ mm14-dai-link;
+	/delete-node/ mm15-dai-link;
+	/delete-node/ mm16-dai-link;
+};
+
+/* Speaker amplifier: bit clock, word clock and data line 0 */
+&tlmm {
+	quat_mi2s_default: quat-mi2s-default-state {
+		pins = "gpio58", "gpio59", "gpio60";
+		function = "qua_mi2s";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+};
+
+&q6afedai {
+	dai@22 {
+		reg = <QUATERNARY_MI2S_RX>;
+		qcom,sd-lines = <0>;
+	};
+};
+
+/* Cameras: rear Sony IMX298 on bus 0 / CSI PHY 0, front Samsung S5K3P8SP on bus 1 / CSI PHY 2 */
+&rpm_requests {
+	regulators {
+		vreg_lvs1a: lvs1 {
+			regulator-name = "vreg_lvs1a";
+		};
+	};
+};
+
+/* Stock asks for 1.03 V for the front sensor, which this 12.5 mV step regulator rounds up. */
+&vreg_l27a_1p2 {
+	regulator-min-microvolt = <1037500>;
+	regulator-max-microvolt = <1037500>;
+};
+
+&cci {
+	status = "okay";
+};
+
+&cci_i2c0 {
+	camera@1a {
+		compatible = "sony,imx298";
+		reg = <0x1a>;
+		clocks = <&mmcc CAMSS_MCLK0_CLK>;
+		assigned-clocks = <&mmcc CAMSS_MCLK0_CLK>;
+		assigned-clock-rates = <24000000>;
+		reset-gpios = <&tlmm 30 GPIO_ACTIVE_LOW>;
+		vaf-gpios = <&tlmm 39 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&cam_rear_pins>;
+		pinctrl-names = "default";
+		vana-supply = <&vreg_l17a_2p6>;
+		vdig-supply = <&vreg_l3a_1p1>;
+		vio-supply = <&vreg_lvs1a>;
+		vaf-supply = <&vreg_l23a_2p8>;
+		rotation = <90>;
+		orientation = <1>;
+
+		port {
+			cam_rear_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <375000000 738000000>;
+				remote-endpoint = <&csiphy0_in>;
+			};
+		};
+	};
+};
+
+&cci_i2c1 {
+	camera@10 {
+		compatible = "samsung,s5k3p8sp";
+		reg = <0x10>;
+		clocks = <&mmcc CAMSS_MCLK2_CLK>;
+		assigned-clocks = <&mmcc CAMSS_MCLK2_CLK>;
+		assigned-clock-rates = <24000000>;
+		reset-gpios = <&tlmm 23 GPIO_ACTIVE_LOW>;
+		pinctrl-0 = <&cam_front_pins>;
+		pinctrl-names = "default";
+		vana-supply = <&vreg_l29a_2p8>;
+		vio-supply = <&vreg_lvs1a>;
+		vdig-supply = <&vreg_l27a_1p2>;
+		rotation = <270>;
+		orientation = <0>;
+
+		port {
+			cam_front_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <366000000 678000000>;
+				remote-endpoint = <&csiphy2_in>;
+			};
+		};
+	};
+};
+
+&camss {
+	/* The first clocks need the whole block powered, not only the VFEs. */
+	power-domains = <&mmcc VFE0_GDSC>, <&mmcc VFE1_GDSC>, <&mmcc CAMSS_GDSC>;
+
+	status = "okay";
+
+	ports {
+		port@0 {
+			reg = <0>;
+			csiphy0_in: endpoint {
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&cam_rear_out>;
+			};
+		};
+
+		port@2 {
+			reg = <2>;
+			csiphy2_in: endpoint {
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&cam_front_out>;
+			};
+		};
+	};
+};
+
+&tlmm {
+	cam_rear_pins: cam-rear-state {
+		mclk-pins {
+			pins = "gpio13";
+			function = "cam_mclk";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		ctl-pins {
+			pins = "gpio30", "gpio39";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	cam_front_pins: cam-front-state {
+		mclk-pins {
+			pins = "gpio15";
+			function = "cam_mclk";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		rst-pins {
+			pins = "gpio23";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+};
+
+&pmi8994_torch {
+	status = "okay";
+};
+
+/* Reset the controller before use, or a failed start can never be retried. */
+&pcie0 {
+	resets = <&gcc GCC_PCIE_0_BCR>;
+	reset-names = "pci";
 };

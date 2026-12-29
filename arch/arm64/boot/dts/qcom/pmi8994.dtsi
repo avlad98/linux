@@ -51,6 +51,18 @@
 			compatible = "qcom,pmi8994-regulators";
 		};
 
+		pmi8994_haptics: haptics@c000 {
+			compatible = "oneplus,pmi8994-haptics";
+			reg = <0xc000>;
+			status = "disabled";
+		};
+
+		pmi8994_torch: torch@d300 {
+			compatible = "qcom,pmi8994-torch";
+			reg = <0xd300>;
+			status = "disabled";
+		};
+
 		pmi8994_wled: wled@d800 {
 			compatible = "qcom,pmi8994-wled";
 			reg = <0xd800>, <0xd900>;
