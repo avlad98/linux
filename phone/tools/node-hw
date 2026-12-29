@@ -1,0 +1,291 @@
+#!/usr/bin/python3
+"""Use the hardware of the phone. The same commands on every phone; what a device has is in /etc/node-hw.json.
+Installed as: flashlight, capture, led, mic, speaker, vibrate. Run any of them without arguments for help."""
+import fcntl, json, os, re, shutil, signal, socket, subprocess, sys, time
+
+HELP = dict(
+flashlight="""flashlight on [PERCENT] [SECONDS]   default brightness is safe to leave on; above 50% it goes off by itself after 60 s
+flashlight off
+flashlight                           says whether it is on""",
+capture="""capture front|rear [flash] [full] [focus=N] [FILE.jpg]   brightness and focus are set automatically; the file name is printed
+                                     focus=N (0 far - 1023 near) sets the lens by hand, on cameras that can focus
+                                     flash: use the flashlight    full: highest resolution (slower)
+                                     FILE "-" sends the picture to the output: ssh PHONE capture rear - > x.jpg""",
+led="""led COLOUR [SECONDS]                 red green blue yellow orange purple cyan white; stays until "led off" or a restart
+led R G B [SECONDS]                  each 0-100
+led off                              the heartbeat blink always continues, and low battery and shutdown keep their red""",
+mic="""mic SECONDS [FILE.wav]               record for that long; the file name is printed
+mic 0 | mic on [FILE.wav]            record until "mic off" (a new file every hour, stops when storage is nearly full)
+mic off
+mic                                  says whether it is recording""",
+speaker="""speaker FILE [PERCENT]               play a sound file (wav, mp3, ...); default 50%; waits until it is done
+                                     FILE "-" plays the input: cat x.mp3 | ssh PHONE speaker -
+speaker tone [HZ] [SECONDS] [PERCENT]
+speaker off                          stops it
+speaker                              says whether it is playing""",
+vibrate="""vibrate [SECONDS] [TIMES]            default 0.3 s, once; at most 10 s and 20 times""")
+COL = dict(red=(100, 0, 0), green=(0, 100, 0), blue=(0, 0, 100), yellow=(100, 60, 0), orange=(100, 25, 0),
+           purple=(70, 0, 100), cyan=(0, 100, 80), white=(100, 80, 70), off=(0, 0, 0))
+os.umask(0o002)                          # root and the user share the files in /run/node
+RUN = '/run/node/'; me = os.path.basename(sys.argv[0]); a = sys.argv[1:]
+try: C = json.load(open('/etc/node-hw.json'))
+except FileNotFoundError: C = {}
+
+def die(m): print(m, file=sys.stderr); sys.exit(1)
+def usage(): die(HELP.get(me, '\n'.join(HELP.values())))
+def need(k): return C.get(k) or die(f'{me}: not fitted on this device')
+def num(s, lo, hi, what):
+    if not re.fullmatch(r'\d+(\.\d+)?', s) or not lo <= float(s) <= hi: die(f'{what} must be {lo}-{hi}')
+    return float(s)
+def out(name, ext):
+    d = os.path.expanduser('~/captures'); os.makedirs(d, exist_ok=True)
+    for _ in range(100):                     # right after starting, the clock is wrong until the network sets it
+        if time.time() > 1.78e9: break
+        time.sleep(.1)
+    return f'{d}/{time.strftime("%Y%m%d-%H%M%S")}-{name}.{ext}'
+def alive(pid, word):
+    try: return word in open(f'/proc/{pid}/cmdline').read()
+    except OSError: return False
+def detach():
+    """Go on in the background, independent of the login."""
+    if os.fork(): return True
+    os.setsid(); n = os.open(os.devnull, os.O_RDWR)
+    for f in 0, 1, 2: os.dup2(n, f)
+    return False
+
+def torch(v):
+    t = need('flashlight'); open(f'/sys/class/leds/{t["led"]}/brightness', 'w').write(str(v))
+def torch_now(): return int(open(f'/sys/class/leds/{need("flashlight")["led"]}/brightness').read())
+def flashlight():
+    t = need('flashlight'); tok = RUN + 'flashlight'
+    if not a:
+        n = torch_now(); return print(f'on, {round(n * 100 / t["max"])}%' if n else 'off')
+    if a[0] == 'off' and len(a) == 1:
+        torch(0); open(tok, 'w').write('off'); return
+    if a[0] != 'on' or len(a) > 3: usage()
+    v = max(1, round(num(a[1].rstrip('%'), 1, 100, 'brightness') * t['max'] / 100)) if len(a) > 1 else t['on']
+    s = num(a[2], 0.1, 86400, 'seconds') if len(a) > 2 else 0
+    if v > t['max'] / 2: s = min(s or 60, 60)
+    my = f'{os.getpid()} {time.time()}'; open(tok, 'w').write(my); torch(v)
+    if s and not detach():
+        time.sleep(s)
+        if open(tok).read() == my: torch(0)      # unless someone changed it meanwhile
+        os._exit(0)
+
+def led():
+    need('led')
+    if not a: usage()
+    if a[0] in COL: c, r = COL[a[0]], a[1:]
+    elif len(a) >= 3: c, r = [num(x, 0, 100, 'colour') for x in a[:3]], a[3:]
+    else: usage()
+    if len(r) > 1: usage()
+    s = num(r[0], 0.1, 1e6, 'seconds') if r else 0
+    try: socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).sendto(json.dumps([x / 100 for x in c] + [s]).encode(), RUN + 'led')
+    except OSError as e: die(f'light service not reachable: {e}')
+
+def capture():
+    cam = need('cameras')
+    if not a or a[0] not in ('front', 'rear'): usage()
+    w = a[0]; k = cam.get(w) or die(f'{w} camera: not fitted on this device')
+    o = a[1:]; full = 'full' in o; flash = 'flash' in o; o = [x for x in o if x not in ('full', 'flash')]
+    fx = [x for x in o if x.startswith('focus=')]; o = [x for x in o if x not in fx]; pos = None
+    if fx:
+        if not k.get('focus'): die(f'{w} camera: the focus is fixed')
+        if len(fx) > 1 or not fx[0][6:].isdigit() or int(fx[0][6:]) > 1023: usage()
+        pos = int(fx[0][6:])
+    if len(o) > 1: usage()
+    import numpy as np
+    from PIL import Image
+    f = o[0] if o else out(w, 'jpg')
+    lock = open(RUN + 'camera', 'w'); fcntl.flock(lock, fcntl.LOCK_EX)
+    raw = f'/dev/shm/capture-{os.getpid()}.raw'; old = torch_now() if flash else 0
+    lines, g, ns = 1500, 2.0, 18000              # exposure in lines of ns nanoseconds; measured in half size
+    t0 = time.time()
+    def tick(s):
+        if os.environ.get('FOCUS_DEBUG'): print(f'{time.time() - t0:.2f} s: {s}', file=sys.stderr)
+    def gaincode(g): return round(512 - 512 / g if k['gain'] == 'sony' else {'samsung': 32, 'omnivision': 128}[k['gain']] * g)
+    def shot(skip, full=False):
+        code = gaincode(g)
+        p = subprocess.run(['snap', w, raw, 'full' if full else 'half', str(skip), '0', str(round(code))],
+                           env=os.environ | {'EXPOSURE_NS': str(int(lines * ns))} | ({} if pos is None else {'FOCUS': str(pos)}), capture_output=True, text=True)
+        m = re.search(r'^(\d+) (\d+) (\d+) (\d+)$', p.stdout, re.M)
+        if not m or not os.path.exists(raw): die('capture failed: ' + (p.stdout + p.stderr)[-300:])
+        W, H, S, line = map(int, m.groups()); d = np.fromfile(raw, np.uint8)
+        if d.size < S * H: die('capture failed: short picture')
+        return d[:S * H].reshape(H, S), W, H, line
+    def unpack(d, W):
+        d = d[:, :W * 5 // 4].reshape(d.shape[0], W // 4, 5).astype(np.uint16)
+        return (d[:, :, :4] << 2 | d[:, :, 4:] >> np.array([0, 2, 4, 6], np.uint16) & 3).reshape(d.shape[0], W)
+    def autofocus():                             # step the lens during video, keep the sharpest position
+        t = lines * g; L = min(lines, 50e6 / ns); G = min(max(t / L, 1), 8)
+        p = subprocess.run(['snap', w, raw, 'half', '1', '0', str(gaincode(G))], capture_output=True, text=True,
+                           env=os.environ | {'LINES': str(int(L)), 'SETUP': '1', 'FOCUS': '200'})
+        m = re.search(r'^(\d+) (\d+) (\d+) \d+\n(/dev/\S+) (/dev/\S+)$', p.stdout, re.M)
+        if not m: die('focus failed: ' + (p.stdout + p.stderr)[-300:])
+        W, H, S = map(int, m.groups()[:3]); video, sensor = m.groups()[3:]
+        v = subprocess.Popen(['timeout', '40', 'v4l2-ctl', '-d', video, '--stream-mmap=3', '--stream-to=-'],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        buf = bytearray(S * H); x0 = W * 3 // 10 // 4 * 5; x1 = W * 7 // 10 // 4 * 5; y0 = H * 3 // 10 // 2 * 2; y1 = H * 7 // 10 // 2 * 2
+        def frame():
+            n = 0; mv = memoryview(buf)
+            while n < len(buf):
+                r = v.stdout.readinto(mv[n:])
+                if not r: die('focus failed: no picture')
+                n += r
+        def sharp():                             # contrast of fine detail in the middle; the 8 upper bits are enough
+            d = np.frombuffer(buf, np.uint8).reshape(H, S)[y0:y1, x0:x1].reshape(y1 - y0, -1, 5)[:, :, :4].reshape(y1 - y0, -1).astype(np.float32)
+            q = d[::2, ::2] + d[::2, 1::2] + d[1::2, ::2] + d[1::2, 1::2] - 64
+            q = (q[:-1, :-1] + q[1:, :-1] + q[:-1, 1:] + q[1:, 1:]) / 4
+            return float(((q[:, 3:] - q[:, :-3]) ** 2).mean() + ((q[3:] - q[:-3]) ** 2).mean()) / max(float(q.mean()), 1) ** 2
+        def at(x):
+            subprocess.run(['v4l2-ctl', '-d', sensor, '-c', f'focus_absolute={x}'], check=True, capture_output=True)
+            for _ in range(3): frame()           # frames from before and during the move
+            s = 0
+            for _ in range(2): frame(); s += sharp() / 2
+            return s
+        try:
+            for _ in range(3): frame()
+            c = {}; low = 0
+            for x in range(150, 1000, 75):
+                c[x] = at(x); b = max(c, key=c.get)
+                low = low + 1 if c[x] < .5 * c[b] and c[b] > 2 * min(c.values()) else 0
+                if low == 2: break               # well past the sharp point
+            tick(c)
+            if max(c.values()) < 1.15 * np.median(list(c.values())): return 300, False   # nothing to focus on: far
+            f = {x: at(x) for x in range(max(b - 60, 0), min(b + 61, 1024), 20)}; c = {x: f[x] for x in sorted(f)}
+            tick(c)
+            return max(c, key=c.get), True
+        finally: v.terminate(); v.stdout.close(); v.wait()
+    found = True
+    try:
+        if flash: torch(need('flashlight').get('flash', 8))
+        for n in range(5):                       # find the exposure: time first, then gain, then longer time
+            d, W, H, ns = shot(2); tick(f'metering {lines:.0f} {g:.1f}'); y = np.clip(unpack(d[(np.arange(H // 16) * 16 + 1)], W).astype(np.float32) - 64, 0, None)
+            mean = float(y.mean()); burnt = float((y > 940).mean()); now = lines * g
+            q = min(max(150 / max(mean, .4), .1 if burnt > .3 else .25), 40)
+            if burnt > .03: q = min(q, .6)
+            else: q = min(q, max(940 / max(float(np.percentile(y, 97)), 1), 1))   # at most 3% burnt
+            L1, L4 = 33e6 / ns, 250e6 / ns; total = now * q
+            if total <= L1: t = max(total, 4), 1.0
+            elif total <= L1 * 4: t = L1, total / L1
+            elif total <= L4 * 4: t = total / 4, 4.0
+            else: t = L4, min(total / L4, 8.0)
+            # the sensor is linear: a well measured short exposure gives the long one by calculation
+            if mean >= 6 and burnt <= .03 or abs(t[0] * t[1] / now - 1) < .08 or n == 4: lines, g = t; break
+            lines = min(t[0], 50e6 / ns); g = min(max(t[0] * t[1] / lines, 1), 8.0)
+            if abs(lines * g / now - 1) < .02: lines, g = t; break   # already the most that a short exposure gives
+        tick('exposure')
+        if k.get('focus') and pos is None: pos, found = autofocus(); tick('focus')
+        d, W, H, _ = shot(3, full); tick('picture')
+    finally:
+        if flash: torch(old)
+        if os.path.exists(raw): os.unlink(raw)
+    r = np.clip(unpack(d, W).astype(np.float32) - 64, 0, None)
+    rg = k['bayer'] == 'rggb'                    # else grbg
+    im = np.empty((H, W, 3), np.float32); P = np.pad(r, 1, mode='reflect')
+    c = P[1:-1, 1:-1]; h = (P[1:-1, :-2] + P[1:-1, 2:]) / 2; v = (P[:-2, 1:-1] + P[2:, 1:-1]) / 2
+    x = (P[:-2, :-2] + P[:-2, 2:] + P[2:, :-2] + P[2:, 2:]) / 4
+    R, B = ((0, 0), (1, 1)) if rg else ((0, 1), (1, 0))
+    for ch, (i, j) in ((0, R), (2, B)):          # fill in the colours each pixel lacks from its neighbours
+        im[i::2, j::2, ch] = c[i::2, j::2]; im[1-i::2, 1-j::2, ch] = x[1-i::2, 1-j::2]
+        im[i::2, 1-j::2, ch] = h[i::2, 1-j::2]; im[1-i::2, j::2, ch] = v[1-i::2, j::2]
+        im[i::2, j::2, 1] = (h + v)[i::2, j::2] / 2; im[i::2, 1-j::2, 1] = c[i::2, 1-j::2]
+    s = im[::8, ::8].reshape(-1, 3); s = s[(s.max(1) < 900) & (s.max(1) > 4)]
+    wb = s[:, 1].mean() / np.maximum(s.mean(0), .5) if len(s) > 500 else np.array([1.9, 1, 1.6])
+    wb = np.clip(wb, 1, 3); im *= wb.astype(np.float32); np.minimum(im, 959 * wb.min(), out=im)   # burnt areas stay white
+    top = max(float(np.percentile(im[::8, ::8], 99.7)), 60); im /= top
+    l = im.mean(2, keepdims=True); im = np.clip(l + (im - l) * 1.35, 0, 1) ** (1 / 2.2)
+    p = Image.fromarray((im * 255).astype(np.uint8))
+    if k.get('turn'): p = p.transpose({90: Image.ROTATE_270, 180: Image.ROTATE_180, 270: Image.ROTATE_90}[k['turn']])
+    tick('developed')
+    if f == '-': p.save(sys.stdout.buffer, 'JPEG', quality=92)
+    else: p.save(f, quality=92); print(f)
+    print(f'{p.width}x{p.height}, exposure {lines * ns / 1e6:.0f} ms, gain {g:.1f}' + ('' if pos is None else f', focus {pos}' + ('' if found else ' (nothing sharp found, set to far)')), file=sys.stderr)
+
+def mic():
+    m = need('mic'); pf = RUN + 'mic'
+    try: pid = int(open(pf).read())
+    except (OSError, ValueError): pid = 0
+    on = pid and alive(pid, 'mic')
+    if not a: return print('recording' if on else 'off')
+    if a[0] == 'off':
+        if not on: return print('was not recording')
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(50):
+            if not alive(pid, 'mic'): return print('stopped')
+            time.sleep(.1)
+        die('did not stop')
+    if len(a) > 2: usage()
+    if on: die('already recording: "mic off" stops it')
+    s = 0 if a[0] == 'on' else num(a[0], 0, 1e6, 'seconds')
+    f = os.path.abspath(a[1]) if len(a) > 1 else out('mic', 'wav'); base = f[:-4] if f.endswith('.wav') else f
+    cmd = ['arecord', '-q', '-D', m['device'], '-f', 'S16_LE', '-r', str(m['rate']), '-c', str(m['channels'])]
+    if not s and detach(): time.sleep(.7); return print(f'recording to {base}-*.wav until "mic off"' if alive_file(pf) else die('recording did not start'))
+    stop = []
+    for sig in signal.SIGTERM, signal.SIGINT, signal.SIGHUP: signal.signal(sig, lambda *_: stop.append(1))
+    open(pf, 'w').write(str(os.getpid())); n = 0; end = time.monotonic() + s if s else None; bad = False
+    while not stop and not bad and (end is None or time.monotonic() < end):
+        n += 1; name = f if s else f'{base}-{n:03d}.wav'
+        p = subprocess.Popen(cmd + [name], start_new_session=True); t = min(end or 1e18, time.monotonic() + (1e9 if s else 3600))
+        while not stop and p.poll() is None and time.monotonic() < t:
+            if shutil.disk_usage(os.path.dirname(f)).free < 5e9: stop.append(1)
+            time.sleep(min(.2, max(.01, t - time.monotonic())))
+        bad = p.poll() is not None
+        if not bad: p.send_signal(signal.SIGINT); p.wait(5)
+    os.unlink(pf)
+    if bad: die('recording failed')
+    if s: print(f)
+def alive_file(p):
+    try: return alive(int(open(p).read()), 'mic')
+    except (OSError, ValueError): return False
+
+def speaker():
+    k = need('speaker'); pf = RUN + 'speaker'
+    try: pid = int(open(pf).read())
+    except (OSError, ValueError): pid = 0
+    on = pid and alive(pid, 'speaker')
+    if not a: return print('playing' if on else 'off')
+    if a == ['off']:
+        if not on: return print('was not playing')
+        os.kill(pid, signal.SIGTERM); return print('stopped')
+    if a[0] == 'tone':
+        if len(a) > 4: usage()
+        hz = num(a[1], 50, 15000, 'frequency') if len(a) > 1 else 1000
+        s = num(a[2], .05, 600, 'seconds') if len(a) > 2 else 1
+        src = ['-f', 'lavfi', '-i', f'aevalsrc=sin(2*PI*{hz}*t):s=48000:d={s}']; vol = a[3:]
+    else:
+        if len(a) > 2: usage()
+        if a[0] != '-' and not os.path.isfile(a[0]): die(f'no such file: {a[0]}')
+        src = ['-i', 'pipe:0' if a[0] == '-' else 'file:' + a[0]]; vol = a[1:]
+    v = num(vol[0].rstrip('%'), 0, 100, 'volume') if vol else 50
+    if on: die('already playing: "speaker off" stops it')
+    open(pf, 'w').write(str(os.getpid())); stop = []
+    for sig in signal.SIGTERM, signal.SIGINT, signal.SIGHUP: signal.signal(sig, lambda *_: stop.append(1))
+    # 100 % is a clean limit measured per device: either one level ("peak") or a filter that feeds and limits each speaker
+    ch = str(k.get('channels', 2)); vol = f'volume={v / 100 * k.get("peak", 1):.4f}'
+    d = subprocess.Popen(['ffmpeg', '-v', 'error', *([] if a[0] == '-' else ['-nostdin']), *src, '-vn', '-filter_complex',
+                          f'[0:a:0]{vol},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo' + (',' + k['filter'] if 'filter' in k else ''),
+                          '-ar', '48000', '-ac', ch, '-f', 's16le', 'pipe:1'], stdout=subprocess.PIPE)
+    p = subprocess.Popen(['aplay', '-q', '-D', k['device'], '-f', 'S16_LE', '-r', '48000', '-c', ch], stdin=d.stdout); d.stdout.close()
+    while p.poll() is None and not stop: time.sleep(.05)
+    for x in d, p:                           # the decoder first, or it complains
+        if stop and x.poll() is None: x.kill() if x is d else x.terminate()
+    bad = (p.wait(5) or d.wait(5)) and not stop
+    os.unlink(pf)
+    if bad: die('playing failed')
+
+def vibrate():
+    need('vibrate')
+    if len(a) > 2: usage()
+    s = num(a[0], .05, 10, 'seconds') if a else .3; n = int(num(a[1], 1, 20, 'times')) if len(a) > 1 else 1
+    import glob, struct
+    for e in glob.glob('/sys/class/input/event*'):
+        if any(int(w, 16) for w in open(e + '/device/capabilities/ff').read().split()): break
+    else: die('vibration motor not found')
+    f = os.open('/dev/input/' + os.path.basename(e), os.O_RDWR); EV = struct.Struct('llHHi')
+    x = bytearray(struct.pack('HhHHHHH2xHH', 0x50, -1, 0, 0, 0, int(s * 1000), 0, 0xffff, 0xffff).ljust(48, b'\0'))
+    fcntl.ioctl(f, 0x40304580, x); i = struct.unpack_from('h', x, 2)[0]
+    for k in range(n):
+        os.write(f, EV.pack(0, 0, 0x15, i, 1)); time.sleep(s + .15 * (k < n - 1) + .05)
+
+{'speaker': speaker, 'vibrate': vibrate, 'flashlight': flashlight, 'capture': capture, 'led': led, 'mic': mic}.get(me, usage)()

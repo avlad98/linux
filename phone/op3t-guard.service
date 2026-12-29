@@ -1,0 +1,8 @@
+[Unit]
+Description=OnePlus 3T heat and battery guard
+[Service]
+ExecStart=/usr/local/sbin/op3t-guard
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

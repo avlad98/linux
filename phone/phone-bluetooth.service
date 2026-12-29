@@ -1,0 +1,9 @@
+[Unit]
+Description=Give the Bluetooth chip its address
+After=local-fs.target systemd-udevd.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/phone-bluetooth
+[Install]
+WantedBy=multi-user.target

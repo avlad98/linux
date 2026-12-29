@@ -1,0 +1,4 @@
+{"flashlight": {"led": "white:torch", "max": 15, "on": 3, "flash": 8},
+ "cameras": {"rear": {"bayer": "rggb", "gain": "sony", "turn": 90, "focus": true}, "front": {"bayer": "grbg", "gain": "samsung", "turn": 270}},
+ "led": true, "mic": {"device": "hw:0,1", "rate": 48000, "channels": 2},
+ "speaker": {"device": "speakers4", "channels": 4, "filter": "asplit=3[l][lb][r];[l]pan=mono|c0=FL,highpass=f=700,highpass=f=700,volume=5,alimiter=limit=1:level=0:attack=5:release=80,volume=0.48,adelay=6.4[ear];[lb]pan=mono|c0=0.7*FL,lowpass=f=700,lowpass=f=700[low];[r]pan=mono|c0=FR[hi];[low][hi]amix=normalize=0,highpass=f=250,volume=2.5,alimiter=limit=1:level=0:attack=5:release=80,volume=0.17[spk];[spk][ear]amerge,pan=quad|c0=c0|c1=c0|c2=c1|c3=c1"}, "vibrate": true}

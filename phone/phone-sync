@@ -1,0 +1,16 @@
+#!/bin/bash
+# Compare a phone with this repository, or install what differs. Run in the phone/ folder.
+# usage: ./phone-sync check | install
+# Installs scripts, services, settings and own modules (not the kernel, not firmware). Services are not restarted.
+set -e -o pipefail; [ -e install.list ] && [ -x pssh ] || { echo "run this in the phone/ folder"; exit 1; }
+case $1 in check|install) ;; *) sed -n 2,4p "$0"; exit 1;; esac
+R=$(timeout 10 ./pssh uname -r)
+list(){ grep -v '^#' install.list; find rootfs -type f | sort | while read -r f; do m=644; [ -x "$f" ] && m=755; echo "$f ${f#rootfs} $m"; done
+  for k in release/modules/*.ko; do if [ -e "$k" ]; then echo "$k /lib/modules/$R/extra/${k##*/} 644"; fi; done; }
+L=$(list); on=$(echo "$L" | cut -d' ' -f2 | timeout 20 ./pssh 'xargs sha256sum 2>/dev/null || true'); T=$(mktemp -d); trap 'rm -r "$T"' EXIT; n=0
+while read -r s d m; do h=$(sha256sum < "$s" | cut -c1-64); grep -q "^$h  $d\$" <<< "$on" && continue
+  n=$((n+1)); grep -q "  $d\$" <<< "$on" && echo "different: $d" || echo "missing:   $d"; install -D -m "$m" "$s" "$T$d"; done <<< "$L"
+echo "$(wc -l <<< "$L") files, $n not the same"; [ $1 = install ] && [ $n -gt 0 ] || exit 0
+# written next to the old file and renamed, so a running script is never changed under its feet
+tar -C "$T" --owner=0 --group=0 --transform='s/$/.sync-new/;' --show-transformed-names -cf - $(cd "$T" && find . -type f) | timeout 60 ./pssh "cd / && tar xf - --no-overwrite-dir && for f in $(cd "$T" && find . -type f | tr '\n' ' '); do mv \$f.sync-new \$f; done; depmod $R; systemctl daemon-reload; sync"
+echo "installed; restart the phone or the changed services"

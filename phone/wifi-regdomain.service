@@ -1,0 +1,12 @@
+[Unit]
+Description=Set Wi-Fi regulatory domain to RO (enables 5 GHz channels)
+After=local-fs.target
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '/usr/sbin/rfkill unblock wifi 2>/dev/null || true; /usr/sbin/iw reg set RO || true'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

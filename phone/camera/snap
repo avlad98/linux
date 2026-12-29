@@ -1,0 +1,31 @@
+#!/bin/bash
+# Take raw pictures. usage: snap rear|front OUT.raw [full] [frames] [test-pattern 0-4] [gain] ; prints WIDTH HEIGHT STRIDE LINE_TIME_NS
+set -e; C=$1; OUT=$2; FULL=$3; N=${4:-8}; TP=${5:-0}; G=$6
+modprobe -a qcom_camss i2c_qcom_cci op3t_cam 2>/dev/null || true
+for i in $(seq 20); do M=$(for m in /dev/media*; do media-ctl -d $m -p 2>/dev/null | grep -q camss && echo $m; done | head -1); [ -n "$M" ] && break; sleep .3; done
+[ -n "$M" ] || { echo "no camera device"; exit 1; }
+case $C in
+ rear) S=$(media-ctl -d $M -p | grep -o 'imx298 [0-9a-f-]*' | head -1); P=0; F=SRGGB10_1X10; V=pRAA; [ "$FULL" = full ] && W=4656 H=3496 || W=2328 H=1748;;
+ front) S=$(media-ctl -d $M -p | grep -o 's5k3p8sp [0-9a-f-]*' | head -1); P=2; F=SGRBG10_1X10; V=pgAA; [ "$FULL" = full ] && W=4608 H=3456 || W=2304 H=1728;;
+esac
+[ -n "$S" ] || S=$(media-ctl -d $M -p | grep -oE "op3t-cam [0-9]+-00$([ $C = rear ] && echo 1a || echo 10)" | head -1)
+[ -n "$S" ] || { echo "$C sensor missing"; media-ctl -d $M -p | grep entity; exit 1; }
+media-ctl -d $M -r
+media-ctl -d $M -l "\"msm_csiphy$P\":1->\"msm_csid0\":0[1],\"msm_csid0\":1->\"msm_ispif0\":0[1],\"msm_ispif0\":1->\"msm_vfe0_rdi0\":0[1]"
+for e in "\"$S\":0" "\"msm_csiphy$P\":0" '"msm_csid0":0' '"msm_ispif0":0' '"msm_vfe0_rdi0":0'; do media-ctl -d $M -V "$e[fmt:$F/${W}x$H field:none]"; done
+D=$(media-ctl -d $M -e msm_vfe0_video0); SD=$(media-ctl -d $M -e "$S")
+v4l2-ctl -d $SD -c test_pattern=$TP; [ -n "$G" ] && v4l2-ctl -d $SD -c analogue_gain=$G
+# FOCUS=n in the environment: lens position 0 (far) - 1023 (near). SETUP=1: prepare only, print the video and sensor devices
+# EXPOSURE_NS=n: exposure time. LINES=n in the environment: exposure time in picture lines (may be longer than a frame)
+v=$(v4l2-ctl -d $SD -l); val() { sed -n "s/^ *$1 .* $2=\([0-9]*\).*/\1/p" <<<"$v"; }
+NS=$(( (W + $(val horizontal_blanking value)) * 1000000 / ($(val pixel_rate value) / 1000) ))
+[ -n "$EXPOSURE_NS" ] && LINES=$((EXPOSURE_NS / NS)) && [ $LINES -lt 4 ] && LINES=4
+if [ -n "$LINES" ]; then
+  b=$((LINES + 12 - H)); m=$(val vertical_blanking min); [ $b -lt $m ] && b=$m
+  v4l2-ctl -d $SD -c vertical_blanking=$b; v4l2-ctl -d $SD -c exposure=$LINES
+fi
+[ -n "$FOCUS" ] && v4l2-ctl -d $SD -c focus_absolute=$FOCUS
+v4l2-ctl -d $D --set-fmt-video=width=$W,height=$H,pixelformat=$V
+v4l2-ctl -d $D --get-fmt-video | awk -v w=$W -v h=$H -v n=$NS '/Bytes per Line/{print w,h,$NF,n}'
+[ -n "$SETUP" ] && { echo "$D $SD"; exit 0; }
+timeout 20 v4l2-ctl -d $D --stream-mmap=4 --stream-count=1 --stream-skip=$((N-1)) --stream-to=$OUT 2>&1 | tail -2; ls -la $OUT

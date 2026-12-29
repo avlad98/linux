@@ -1,0 +1,73 @@
+#!/bin/bash
+# OnePlus 3T guard: full speed for bursts, then speed steps that follow the temperature, and a clean
+# shutdown before the battery runs flat. The kernel's own limits still apply if this stops.
+P=/sys/devices/system/cpu/cpufreq; B=/sys/class/power_supply/bq27541-0; C=/sys/class/power_supply/pmi8996-charger
+G=/sys/class/devfreq/b00000.gpu
+WARM=1209600 TRIP=90000   # millidegrees, kHz
+AIM=${AIM:-85000} BACK=${BACK:-82000}   # above AIM slower, below BACK faster, in between hold; smoothed over a few seconds, so that short spikes do not count (12 min at 89 C: 0 errors)
+# Slow and fast cores share one supply, so both steps together decide the voltage. The slow cores have no speeds between 1594 and 2189 MHz.
+SA=(979200 1132800 1286400 1440000 1593600 1593600 1593600 1593600 1593600 2188800 2342400)
+SB=(979200 1132800 1286400 1440000 1593600 1747200 1900800 1977600 2054400 2246400 2553600); TOP=$((${#SA[@]}-1)) EFF=4
+T=(); for z in /sys/class/thermal/thermal_zone*; do read -r t < $z/type; [[ $t == cpu*-thermal ]] && { echo $TRIP > $z/trip_point_0_temp; T+=($z/temp); }; done
+read -r m0 < $P/policy0/cpuinfo_max_freq; read -r m2 < $P/policy2/cpuinfo_max_freq
+mg=0; [ -r $G/available_frequencies ] && for f in $(<$G/available_frequencies); do [ $f -gt $mg ] && mg=$f; done
+# set_max STEP [gpu limit] [cpu limit]
+set_max(){ local a=${SA[$1]} b=${SB[$1]} g=${2:-$mg} l=${3:-9999999}; [ $capped -lt $l ] && l=$capped; [ $a -gt $l ] && a=$l; [ $b -gt $l ] && b=$l; [ "$a $b $g" = "$cur" ] && return; cur="$a $b $g"
+  echo $a > $P/policy0/scaling_max_freq; echo $b > $P/policy2/scaling_max_freq
+  [ $mg = 0 ] || echo $g > $G/max_freq; }
+# The droop detector (ACD) gets stuck and halves the real clock from about 1.6 GHz up (Linux 7.4, also at stock voltage).
+# It is switched off here (module kryo_acd, which also removes all speeds below 600 MHz: they reset the phone
+# without the detector), never during start-up and only at low speed. If the phone dies within 10 minutes of that, the
+# next start leaves it on and stays at 1517 MHz, where the clock is right.
+A=/sys/module/kryo_acd/parameters/regs M=/var/lib/op3t-guard/acd-trying; capped=1516800
+# Below 1.8 GHz: cache on its second supply and the CPU voltage at the factory value of this chip + 20 mV (module lowvolt).
+# Correct at 80 mV below the factory value (3 s per speed). Under the same crash marker as the droop detector.
+low_volt(){ [ -e /sys/module/lowvolt ] || modprobe lowvolt || return; echo 1 > /sys/module/lowvolt/parameters/enabled && echo "low CPU voltage on"; }
+acd_off(){ local c; [ -e $M ] && { echo "the phone stopped soon after the last ACD change: leaving it on, 1517 MHz at most"; return; }
+  [ -e $A ] || modprobe kryo_acd || return; mkdir -p ${M%/*}; : > $M; sync $M ${M%/*}
+  echo 979200 > $P/policy0/scaling_max_freq; echo 979200 > $P/policy2/scaling_max_freq; sleep .3; echo 1 > ${A%/*}/fix
+  cur=; [ "$(grep -c '580=00000000' $A)" = 2 ] && { capped=9999999; echo "droop detector off, full speed"; low_volt; } || echo "could not switch the droop detector off"; }
+# Battery range: charge at <=LO %, stop at HI %, drain only when above HI+1 (after a full charge elsewhere).
+LO=45 HI=50; bstate=
+# The driver goes back to "auto" by itself when a heavy load pulls the voltage down; resume draining after the load.
+batt(){ local now v; now=$(<$C/charge_behaviour); now=${now#*[}; now=${now%]*}; read -r v < $B/voltage_now
+  [ "$1" = "$now" ] && { bstate=$1; return; }; [ $1 = force-discharge ] && [ "$bstate" = $1 ] && [ $v -lt 3800000 ] && return
+  echo "$1" > $C/charge_behaviour && bstate=$1 && echo "battery ${cap}%: $1"; }
+# The gauge loses its place when the battery runs empty: it then says 0% for hours, or far too little. So the charge is also
+# estimated from the voltage without load (cell resistance about 0.15 ohm). If both differ by more than 7 points the
+# estimate counts, until they agree within 3 again. Anchors measured at rest: 47% 3.86 V here, 49% 3.845 V on the ZenFone.
+OCV=(3400 0 3600 5 3680 10 3720 20 3760 30 3795 40 3825 45 3850 50 3920 62 4000 75 4350 100); lost=0 real=
+estimate(){ local i a b p q; est=100; [ $1 -le ${OCV[0]} ] && { est=0; return; }   # mV without load
+  for ((i=0; i<${#OCV[@]}-2; i+=2)); do a=${OCV[i]} p=${OCV[i+1]} b=${OCV[i+2]} q=${OCV[i+3]}; [ $1 -le $b ] && { est=$((p+(q-p)*($1-a)/(b-a))); return; }; done; }
+charge(){ local g v i d; read -r g < $B/capacity && read -r v < $B/voltage_now && read -r i < $B/current_now || return 1
+  if [ ${i#-} -lt 700000 ]; then estimate $(((v-i*15/100)/1000)); savg=$(( ${savg:-$((est*10))}*3/4 + est*10/4 )); d=$((savg/10-g)); d=${d#-}   # under heavy load keep the last value
+    if [ $lost = 0 ] && [ $d -gt 7 ]; then lost=1; echo "the gauge says ${g}%, the voltage about $((savg/10))%: using the voltage"
+    elif [ $lost = 1 ] && [ $d -lt 3 ]; then lost=0; echo "the gauge is right again: ${g}%"; fi; fi
+  real=$g; [ $lost = 1 ] && real=$((savg/10)); echo $real > /run/battery-percent; }
+band(){ charge || return; cap=$real
+  if [ $cap -le $LO ]; then batt auto
+  elif [ $cap -gt $((HI+1)) ]; then batt force-discharge
+  elif [ "$bstate" = auto ] && [ $cap -lt $HI ]; then :
+  elif [ "$bstate" = force-discharge ] && [ $cap -gt $HI ]; then batt force-discharge
+  else batt inhibit-charge; fi; }
+# Clean shutdown at LOW_PCT %, only without a charger. The gauge can be far off after running empty (0% at 3.8 V),
+# so the percentage counts only below LOW_MV; below FLAT_MV the voltage alone is enough.
+LOW_PCT=${LOW_PCT:-5} LOW_MV=${LOW_MV:-3700} FLAT_MV=3450
+is_low(){ [ "$3" = 0 ] && { [ $(($2/1000)) -lt $FLAT_MV ] || { [ "$1" -le $LOW_PCT ] && [ $(($2/1000)) -lt $LOW_MV ]; }; }; }   # percent, uV, charger
+cur= step=$TOP warm=0 low=0 n=0 avg=0; trap 'set_max $EFF; rm -f $M; echo auto > $C/charge_behaviour; exit 0' TERM INT; set_max $TOP
+while :; do
+  max=0; for f in "${T[@]}"; do read -r t < $f && [ "$t" -gt $max ] && max=$t; done
+  avg=$(( (avg*2+max)/3 )); [ $max -gt $((AIM+3000)) ] && avg=$max   # a real jump counts at once
+  if [ $avg -gt $AIM ]; then step=$((step-1-(avg-AIM)/3000)); [ $step -lt 0 ] && step=0
+  elif [ $avg -lt $BACK ] && [ $step -lt $TOP ]; then step=$((step+1)); fi
+  [ $((n % 10)) = 5 ] && band
+  [ $n = 30 ] && acd_off; [ $n = 630 ] && [ $capped = 9999999 ] && rm -f $M
+  if [ $((n++ % 10)) = 0 ] && read -r bt < $B/temp && read -r v < $B/voltage_now && read -r on < $C/online; then
+    if [ $bt -ge 480 ]; then warm=2; elif [ $bt -ge 450 ]; then [ $warm = 2 ] && [ $bt -gt 460 ] || warm=1; elif [ $bt -le 420 ]; then warm=0; elif [ $warm = 2 ]; then warm=1; fi   # battery, 0.1 C
+    pct=${real:-100}
+    if is_low "$pct" "$v" "$on"; then low=$((low+1)); else low=0; fi
+    [ $low -ge 3 ] && { logger -t op3t-guard "battery low (${pct}%, ${v}uV, no charger): shutting down"; echo 0 > /sys/module/op3t_smbchg/parameters/stay_off; systemctl poweroff; }   # may start again when power returns
+  fi
+  case $warm in 2) set_max $step 214000000 902400;; 1) set_max $step 401800000 $WARM;; *) set_max $step;; esac
+  read -rt 1 <> <(:) || :
+done

@@ -1,0 +1,24 @@
+#!/bin/bash
+# The Bluetooth chip has no address of its own, so Linux keeps it "unconfigured" until we set one.
+# Address: /etc/bluetooth/address, taken once from Android's persist partition (read-only).
+A=/etc/bluetooth/address
+if [ ! -s $A ]; then
+	D=$(mktemp -d); mount -o ro,noload /dev/disk/by-partlabel/persist $D || exit 1
+	python3 - $D/bluetooth/.bt_nv.bin > $A.new <<'P'
+import sys
+b = open(sys.argv[1], 'rb').read()
+if b[:3] != b'\x01\x01\x06' or len(b) < 9 or b[3:9] in (bytes(6), b'\xff' * 6): sys.exit('unexpected address file')
+print(':'.join('%02X' % x for x in b[8:2:-1]))
+P
+	r=$?; umount $D; rmdir $D; [ $r = 0 ] || { rm -f $A.new; exit 1; }; mv $A.new $A
+fi
+modprobe hci_uart
+m(){ timeout 5 script -qec "btmgmt $*" /dev/null | tr -d '\r'; }	# btmgmt needs a terminal
+for i in $(seq 25); do
+	m info | grep -q '^hci0' && exit 0
+	m config | grep -q 'missing options: public-address' && m --index 0 public-addr "$(cat $A)" >/dev/null
+	# sometimes the chip misses the first command after its firmware (timeout -110): load the driver once more
+	[ $i = 8 ] && ! m config | grep -q '^hci0' && { echo 'no answer, loading the driver again'; rmmod hci_uart; sleep 1; modprobe hci_uart; sleep 3; }
+	sleep 1
+done
+echo "Bluetooth did not come up"; exit 1

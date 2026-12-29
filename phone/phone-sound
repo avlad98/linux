@@ -1,0 +1,19 @@
+#!/bin/bash
+# Start the sound processor and connect loudspeaker (playback: hw:0,0), earpiece (hw:0,2; both together: "speakers4" in /etc/asound.conf) and both microphones (recording: hw:0,1).
+# The amplifier's own speaker protection is not active: keep playback level modest.
+# The SLIMbus driver must be listening before the sound processor starts, or the microphone chip never appears.
+# That is why /etc/modprobe.d/phone-hw.conf stops the processor driver from loading by itself.
+modprobe -a slim_qcom_ngd_ctrl snd_soc_wcd9335 snd_soc_tfa989x snd_soc_apq8096; udevadm settle -t 10
+modprobe qcom_q6v5_pas
+for i in $(seq 60); do [ -e /proc/asound/card0 ] && break; sleep .5; done
+[ -e /proc/asound/card0 ] || { echo "no sound card"; exit 1; }
+sleep 1; r=0
+c(){ amixer -q -c0 cset name="$1" "$2" || { echo "control failed: $1"; r=1; }; }
+c "QUAT_MI2S_RX Audio Mixer MultiMedia1" 1; c "MultiMedia2 Mixer SLIMBUS_0_TX" 1
+for i in 0 1; do c "AIF1_CAP Mixer SLIM TX$i" 1; c "SLIM TX$i MUX" DEC$i; c "ADC MUX$i" AMIC; done
+# The earpiece must read both bus channels: if one is not read, the chip stops both and it stays silent.
+c "SLIMBUS_6_RX Audio Mixer MultiMedia3" 1
+for i in 0 1; do c "SLIM RX$i MUX" AIF4_PB; c "RX INT0_1 MIX1 INP$i" "RX$i"; done
+c "RX INT0 DEM MUX" CLSH_DSM_OUT; c "RX0 Digital Volume" 84; c "EAR PA Volume" 4
+c "AMIC MUX0" ADC4; c "AMIC MUX1" ADC5; c "ADC4 Volume" 12; c "ADC5 Volume" 12
+exit $r
